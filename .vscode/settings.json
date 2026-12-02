@@ -1,3 +1,4 @@
 {
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "latex-workshop.latex.recipe.default": "latexmk (xelatex)"
 }

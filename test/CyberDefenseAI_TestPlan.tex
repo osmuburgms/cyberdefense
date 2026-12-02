@@ -1,0 +1,263 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[top=19mm,bottom=21mm,left=23mm,right=23mm,footskip=10mm]{geometry}
+\usepackage{fontspec}
+\setmainfont[Path=../latex/,BoldFont=arialbd.ttf,ItalicFont=ariali.ttf,
+  BoldItalicFont=arialbi.ttf]{arial.ttf}
+\usepackage{amsmath}
+\usepackage{booktabs,tabularx}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{hyperref}
+
+\definecolor{Navy}{HTML}{18264B}
+\definecolor{Teal}{HTML}{006D82}
+\definecolor{Ink}{HTML}{26334C}
+\definecolor{Rule}{HTML}{C0DCE6}
+\hypersetup{
+  colorlinks=true,linkcolor=Navy,urlcolor=Navy,
+  pdftitle={CyberDefense AI - Borrador del plan de pruebas},
+  pdfauthor={Nicole Fernanda Azú Perlaza y Oscar Tomás Muñoz Burgos},
+  pdfsubject={Proyecto Integrador de ESPOL},
+  pdflang={es-EC}
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\headheight}{14pt}
+\renewcommand{\headrulewidth}{0pt}
+\fancypagestyle{plan}{%
+  \fancyhf{}
+  \fancyhead[L]{\small\color{Navy}CyberDefense AI}
+  \fancyhead[R]{\small\color{Teal}Borrador del plan de pruebas}
+  \fancyfoot[L]{\small\color{Navy}ESPOL / FIEC}
+  \fancyfoot[R]{\small\color{Navy}\thepage}
+}
+\fancypagestyle{opening}{%
+  \fancyhf{}
+  \fancyfoot[L]{\small\color{Navy}ESPOL / FIEC}
+  \fancyfoot[R]{\small\color{Navy}\thepage}
+}
+\pagestyle{plan}
+\titleformat{\section}{\Large\bfseries\color{Navy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{Navy}}{}{0pt}{}
+\titlespacing*{\section}{0pt}{0pt}{8pt}
+\titlespacing*{\subsection}{0pt}{9pt}{2pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\raggedright
+\raggedbottom
+
+\newcommand{\TestCase}[5]{%
+  \par\vspace{4pt}
+  {\color{Rule}\hrule}\vspace{3pt}
+  {\bfseries\color{Navy} #1\enspace #2\par}%
+  {\small\setlength{\parskip}{2pt}%
+  \textbf{Procedimiento}\enspace #3\par
+  \textbf{Resultado esperado}\enspace #4\par
+  \textbf{Evidencia}\enspace #5\par}%
+}
+\newcommand{\Indicator}[4]{%
+  \par\vspace{5pt}%
+  {\color{Rule}\hrule}\vspace{3pt}%
+  {\bfseries\color{Navy}#1\quad #2\par}%
+  {\small #3\par}
+  \vspace{-2pt}%
+  {\small\(\displaystyle #4\)\par}%
+}
+
+\begin{document}
+\color{Ink}
+\thispagestyle{opening}
+
+{\small\bfseries\color{Teal} ESPOL / FACULTAD DE INGENIERÍA EN ELECTRICIDAD Y COMPUTACIÓN\par}
+\vspace{8mm}
+{\fontsize{31}{34}\selectfont\bfseries\color{Navy} CyberDefense AI\par}
+{\fontsize{24}{27}\selectfont\bfseries\color{Navy} Borrador del plan de pruebas\par}
+\vspace{3mm}
+{\color{Teal}\rule{25mm}{0.8pt}\par}
+\vspace{3mm}
+{\large Proyecto Integrador de Ingeniería en Telemática\par}
+Nicole Fernanda Azú Perlaza y Oscar Tomás Muñoz Burgos\par
+\vspace{8mm}
+
+\section{Propósito y alcance}
+
+CyberDefense AI combina el aprendizaje automático para clasificar el tráfico con redes definidas por software (SDN) para aplicar la respuesta. El proyecto busca mejorar la seguridad y la continuidad de los servicios digitales. Este plan permitirá verificar que el prototipo detecta eventos relevantes, aplica la respuesta prevista y preserva el acceso legítimo en un entorno controlado. También define cómo se estimará el impacto operativo de la automatización.
+
+La arquitectura utiliza Scapy y LightGBM para procesar y clasificar flujos. Ryu y Open vSwitch aplican las decisiones de SDN. FastAPI, MongoDB y un panel en React gestionan y muestran las alertas. Las notificaciones por correo y el registro en Solana respaldan la respuesta del operador y la auditoría [1, 2]. Las pruebas se realizarán en el laboratorio aislado de la FIEC con registros de características etiquetados, eventos de ensayo predefinidos y sondeos legítimos de servicio. Las interrupciones simuladas servirán para obtener estimaciones de laboratorio.
+
+\subsection{Trazabilidad con los objetivos del Proyecto Integrador}
+
+\begin{tabularx}{\linewidth}{@{}L{10mm}YL{41mm}@{}}
+\toprule
+\textbf{ID} & \textbf{Objetivo del proyecto [1]} & \textbf{Verificación} \\
+\midrule
+O1 & Diseñar la arquitectura y definir cómo interactúan la detección, la respuesta mediante SDN y el registro de incidentes. & T01, T05, T07 \\
+\addlinespace
+O2 & Implementar un prototipo funcional que clasifique flujos, aplique acciones de SDN y registre eventos de seguridad. & T02--T09. T11 según las funciones disponibles. \\
+\addlinespace
+O3 & Evaluar la detección, la respuesta, la continuidad de los servicios legítimos y el impacto operativo. & T02--T04, T09--T10, I01--I05 \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Criterios de aceptación y estado de las pruebas}
+Las metas numéricas de los casos funcionales y operativos proceden de los criterios del informe para el modelo, el sistema y la usabilidad, cuando las mediciones son comparables [1]. Los criterios específicos de los ensayos simulados se proponen en este borrador. Las pruebas están previstas y los indicadores de impacto quedan pendientes de medición. El formulario de impacto usa cero como valor inicial.
+
+\newpage
+\section{Entorno y diseño de la comparación}
+
+\subsection{Preparación e instrumentos}
+Usar el laboratorio virtual SDN aislado con identidades, servicios, cuentas, buzón y registro de prueba. Documentar y fijar antes de las corridas las versiones del software y los datos, el modelo y codificador de etiquetas, el umbral, los identificadores de los guiones o casos predefinidos, la configuración de red y los recursos disponibles. Separar los datos de evaluación de los usados para ajustar el umbral.
+
+Antes de empezar, verificar el estado de los servicios, la capacidad de restaurar las reglas iniciales y la alineación de las marcas de tiempo. Usar un reloj de laboratorio común o medir el desfase entre fuentes. Registrar por separado la decisión del motor, la activación de la regla en el conmutador, el almacenamiento de la alerta, su aparición en el panel, la recepción del correo y la confirmación en el registro. Vincular cada evidencia con el identificador único de la corrida y el del caso predefinido o evento.
+
+\subsection{Modos de comparación}
+\begin{tabularx}{\linewidth}{@{}L{11mm}L{38mm}Y@{}}
+\toprule
+\textbf{Modo} & \textbf{Respuesta} & \textbf{Propósito} \\
+\midrule
+H & Operación normal & Medir el servicio con el prototipo inactivo. Repetir la misma carga legítima con el prototipo activo y contar las alertas falsas. \\
+\addlinespace
+M & Respuesta manual & Presentar el mismo evento de ensayo o aviso al operador. Aplicar el procedimiento manual documentado con la mitigación automática desactivada. \\
+\addlinespace
+A & Respuesta automática & Activar el procedimiento automático aprobado con el mismo alcance y criterio de recuperación. Registrar las tareas que aún realiza el operador. \\
+\bottomrule
+\end{tabularx}
+
+Para estimar el impacto, comparar A con M. Mantener en cada par la secuencia de eventos, la carga legítima, la ventana de observación, los recursos asignados y la política de respuesta. Para disponibilidad y costo, usar un servicio de prueba con una interrupción reversible iniciada por una señal programada. Verificar la respuesta autorizada para que el servicio se recupere, con la misma condición en ambos modos. Así se mide el efecto del tiempo de respuesta sobre la continuidad del servicio en el escenario simulado. Si el procedimiento manual documentado no se puede reproducir, registrar el sustituto y explicar la limitación.
+
+\subsection{Procedimiento de corridas emparejadas}
+\begin{enumerate}
+  \setlength{\itemsep}{3pt}
+  \setlength{\topsep}{2pt}
+  \item Seleccionar los casos antes de medir. Incluir uso legítimo sostenido, una interrupción programada con recuperación y sesiones legítimas durante una decisión de mitigación acotada. Definir la ventana de observación y la frecuencia de sondeo, por ejemplo, un sondeo por servicio cada cinco segundos.
+  \item Ejecutar un piloto para confirmar la concordancia entre sondeos, registros y medidores. Fijar la respuesta esperada, el plazo de cada servicio, el criterio de recuperación y la regla para atribuir una denegación.
+  \item Completar al menos cinco pares por escenario de impacto. Alternar el orden de M y A. Restaurar el estado inicial y mantener el mismo operador y procedimiento escrito dentro de cada par.
+  \item Registrar los resultados y las desviaciones. Si falla el sistema de sondeo o el reloj, guardar la evidencia incompleta, invalidar el par y programar un reemplazo. Contabilizar las fallas reales del servicio y los tiempos de espera agotados.
+\end{enumerate}
+
+\newpage
+\section{Pruebas funcionales principales}
+
+\TestCase{T01}{Arquitectura y captura de flujos benignos (RF1, RNF4, RNF6)}
+  {Comparar los componentes desplegados con la arquitectura de [1]. Enviar solicitudes habituales al servicio de prueba y rastrear sus flujos desde la captura hasta la extracción de características.}
+  {Están presentes las interfaces y los componentes esperados. Cada flujo legítimo seleccionado genera un registro de características con el esquema previsto. El servicio de control en estado normal sigue accesible y se conserva la política inicial del conmutador.}
+  {Manifiesto de versiones, captura de la topología, resultados de sondeos y registros de flujo depurados.}
+
+\TestCase{T02}{Evaluación del clasificador fuera de línea (RF2)}
+  {Evaluar un conjunto fijo y reservado para pruebas, con registros de características etiquetados. Registrar el origen y el número de casos por clase. Buscar duplicados o coincidencias cuando los identificadores lo permitan. Medir la latencia de inferencia por flujo.}
+  {Metas de [1] para la exactitud \(\geq 0{,}99\), F1 macro \(\geq 0{,}90\), tasa de falsos positivos \(\leq 1\,\%\) y tiempo máximo de inferencia por flujo \(\leq 50\) ms. Por el desequilibrio de clases, el informe de exactitud incluye las métricas y el número de casos por clase. Se reportan la mediana, el percentil 95 y el máximo de inferencia. La tasa de falsos positivos es la proporción de registros benignos clasificados como no benignos.}
+  {Manifiesto del conjunto de prueba, matriz de confusión, métricas por clase, resumen de tiempos y limitaciones de la búsqueda de coincidencias.}
+
+\TestCase{T03}{Umbral de decisión y generación de alertas (RF2, RF4, RNF2)}
+  {Usar un conjunto fijo de registros de características etiquetados. Comprobar el umbral configurado con registros aprobados por encima y por debajo del umbral y con registros benignos. Medir el tiempo entre el ingreso del registro y la primera alerta asociada.}
+  {Las decisiones aprobadas por encima del umbral generan alertas asociadas. Los controles benignos y bajo el umbral conservan la política. En los ensayos con registros etiquetados se propone asociar una alerta a al menos el 80\,\% de los incidentes previstos por escenario, con hasta 30~s por alerta asociada. El denominador incluye los incidentes sin alerta.}
+  {Etiquetas, identificadores de registros de prueba, umbral, recuentos de alertas y marcas de tiempo de ingreso y alerta.}
+
+\TestCase{T04}{Respuesta SDN acotada y reversión (RF3, RNF2, RNF6)}
+  {Usar una decisión sintética aprobada para una identidad designada del laboratorio. Observar el estado de las reglas y sondear el servicio desde esa identidad y otra no afectada. Retirar la regla de prueba mediante la reversión autorizada y repetir los sondeos.}
+  {La regla prevista entra en vigor en un máximo de 2~s tras la decisión asociada del motor. Al menos el 95\,\% de los sondeos posteriores dentro del alcance se bloquean por esa regla. El acceso fuera del alcance sigue disponible. Tras la reversión, se restablece el estado inicial de las reglas y los sondeos tienen éxito.}
+  {Hora de decisión, evidencia del conmutador, recuento de sondeos por identidad y estado de la política antes y después.}
+
+\TestCase{T05}{Persistencia de alertas y coherencia del panel (RF4, RF6)}
+  {Comparar cada evento de prueba seleccionado con su registro en la base de datos y su entrada en el panel. Contrastar las marcas de tiempo, los extremos de la conexión de prueba, el puerto, la confianza y la acción registrada con el evento de referencia.}
+  {Cada evento aceptado se puede rastrear entre fuentes. Los campos y el estado de la acción coinciden. La alerta sigue disponible al volver a abrir el panel.}
+  {Registro del evento asociado, extracto de base de datos y captura del panel con identificadores de prueba.}
+
+\newpage
+\section{Pruebas operativas y de apoyo}
+
+\TestCase{T06}{Elegibilidad de alertas y deduplicación de correo (RF8)}
+  {Enviar al flujo con buzón local de prueba al menos 20 eventos distintos elegibles y uno no elegible. Repetir una huella elegible dentro del período de deduplicación configurado.}
+  {El buzón recibe al menos el 95\,\% de los eventos elegibles distintos en hasta 60~s desde la alerta. Se envía un único correo para la huella repetida y ninguno para el evento no elegible.}
+  {Lista de elegibilidad, huellas, marcas de alerta y recepción, y exportación del buzón.}
+
+\TestCase{T07}{Integridad del registro local de auditoría (RF5)}
+  {Asociar al menos 20 alertas de prueba elegibles con envíos y confirmaciones del registro local. Contrastar los registros confirmados con sus alertas y conservar el estado de los envíos fallidos o pendientes.}
+  {Se confirma al menos el 95\,\% de los envíos y cada confirmación tarda como máximo 10~s desde el envío [1]. La evidencia corresponde al incidente correcto.}
+  {Identificadores de alertas, horas de envío y confirmación, y referencias del registro local.}
+
+\TestCase{T08}{Permisos de operador y administrador (RF7, RNF1)}
+  {Usar las cuentas designadas de operador y administrador para comprobar las acciones habituales y el acceso a una acción exclusiva del administrador. Incluir una solicitud sin sesión y comparar el estado resultante.}
+  {El backend aplica la matriz de roles documentada. Las solicitudes denegadas mantienen intacto el estado protegido. Los registros y las exportaciones de prueba excluyen credenciales y tokens.}
+  {Matriz de roles y acciones, códigos de respuesta, comparación del estado y resultados de regresión de autenticación si corresponden [3].}
+
+\TestCase{T09}{Rendimiento bajo carga legítima y recuperación (RNF2--RNF4, RNF7)}
+  {Medir servicio y recursos bajo carga legítima durante al menos una hora. Contrastar la capacidad asignada con el perfil RNF7 de 2 vCPU, 16 GB de RAM y 500 GB de almacenamiento [1]. En una prueba aparte, pausar y restaurar una dependencia del laboratorio.}
+  {Hay como máximo una alerta falsa por hora. Frente a la referencia en operación normal, la latencia aumenta y el caudal cae hasta un 10\,\% cada uno. Los picos de CPU y memoria se mantienen dentro del 70\,\% y 8 GB [1]. Se recupera el servicio y se retiran las reglas de prueba. Si falta el perfil, RNF7 queda pendiente de verificación.}
+  {Series temporales de servicio y recursos, recuento de alertas falsas, estado de la dependencia y cronología de recuperación.}
+
+\TestCase{T10}{Flujo de trabajo del operador y usabilidad (O3)}
+  {Pedir a los operadores que localicen una alerta, expliquen la respuesta, revisen una notificación y confirmen el servicio tras la reversión guiada. Registrar las tareas completadas y, con aprobación, las respuestas anónimas a la Escala de Usabilidad del Sistema (SUS).}
+  {Los operadores completan las tareas según el flujo documentado. El informe recoge el grado de finalización, los pasos confusos y la meta preliminar de al menos 70 puntos en la SUS si se aplica el cuestionario [1].}
+  {Lista de tareas, notas de observación anonimizadas y resumen de puntuaciones si se recopilan.}
+
+\subsection{T11. Funciones según la versión evaluada (RF9--RF12)}
+Comprobar si la versión incluye inventario de activos, vista previa de importación masiva, gestión de políticas de tráfico y recomendaciones posteriores a incidentes. Según disponibilidad, verificar un activo de prueba, una vista previa sin persistencia, cambios de política limitados al laboratorio y una recomendación adecuada para un incidente de prueba. Registrar cada resultado por separado. Marcar cada caso sin función disponible como \emph{Bloqueado}, con la versión y el motivo.
+
+\newpage
+\section{Indicadores de impacto}
+
+Usar los subíndices \(M\) y \(A\) para las corridas manual y automática de cada par. Registrar los valores originales y su variación. Una reducción o mejora positiva indica un beneficio. El indicador energético tiene su propia convención de signo.
+
+\Indicator{I01}{Reducción del tiempo de intervención manual (\%)}
+  {Sumar el tiempo activo \(T\), en segundos, que el operador dedica a evaluar el evento, intervenir y confirmar la recuperación. Usar un registro de tareas con marcas de tiempo. Registrar aparte el tiempo transcurrido hasta la contención, que también incluye la espera.}
+  {100\frac{T_M-T_A}{T_M}}
+
+\Indicator{I02}{Reducción del costo estimado por interrupción del servicio (USD)}
+  {Para estimar \(C\), multiplicar los minutos de indisponibilidad de cada servicio por su tarifa aprobada en USD por minuto y sumar los costos. Documentar la fuente de la tarifa y evitar el doble conteo. Medir desde el primer sondeo fallido hasta el primer sondeo exitoso tras la recuperación. Si la interrupción sigue abierta, registrar solo el tiempo observado y marcar el caso. Si falta una tarifa sustentada, reportar la duración y dejar pendiente el costo en USD.}
+  {C_M-C_A \quad\text{donde}\quad C=\sum_s \text{minutos de indisponibilidad}_s\times\text{USD por minuto}_s}
+
+\Indicator{I03}{Mejora de la disponibilidad de los servicios digitales (\%)}
+  {Calcular la disponibilidad \(V\) como el porcentaje de sondeos legítimos programados que reciben la respuesta esperada dentro del plazo acordado. Usar los mismos servicios y la misma frecuencia de sondeo en la ventana del incidente simulado. Reportar la mejora relativa y la diferencia \(V_A-V_M\) en puntos porcentuales.}
+  {100\frac{V_A-V_M}{V_M}}
+
+\Indicator{I04}{Reducción de afectaciones a usuarios legítimos por bloqueos incorrectos (\%)}
+  {Calcular \(F\) como el porcentaje de sesiones legítimas programadas con al menos un bloqueo incorrecto confirmado. Contar cada sesión afectada una sola vez. Verificar el estado de las reglas, la política prevista y los sondeos para atribuir el bloqueo. Reportar también las solicitudes denegadas sobre el total de solicitudes legítimas. Registrar por separado las denegaciones sin clasificar.}
+  {100\frac{F_M-F_A}{F_M}}
+
+\Indicator{I05}{Variación del consumo energético durante el incidente (\%)}
+  {Medir la energía \(E\), en Wh, con un medidor calibrado. Usar los mismos equipos y la misma ventana temporal. Registrar los dispositivos incluidos y la resolución del medidor. Una variación positiva indica mayor consumo en A. Si no hay medición, dejar la energía pendiente y reportar CPU y memoria como mediciones complementarias de recursos.}
+  {100\frac{E_A-E_M}{E_M}}
+
+\subsection{Líneas base ausentes o iguales a cero}
+Si la línea base es cero o falta, marcar la variación relativa como \emph{No calculable}. Conservar los conteos, las duraciones y las diferencias absolutas disponibles. Si ningún modo registra bloqueos incorrectos, reportar cero sesiones afectadas y el número de sesiones observadas. Indicar por escenario el número de pares, la mediana de las variaciones por par y el rango. Identificar las observaciones incompletas.
+
+\newpage
+\section{Evidencias y criterios de finalización}
+
+\subsection{Responsabilidades y orden de ejecución}
+Quien coordina las pruebas registra la versión fijada, aprueba los datos y eventos de ensayo para el laboratorio aislado y comprueba que el entorno esté listo. El operador sigue el modo de respuesta asignado. Un observador registra tiempos y mediciones de servicio. Un revisor comprueba que las evidencias respalden las conclusiones. Registrar las asignaciones antes de la primera corrida.
+
+Comenzar con T01 y las verificaciones previas. Luego evaluar el modelo fuera de línea y verificar el procedimiento de defensa y reversión. Completar las pruebas operativas y el control en condiciones normales antes de medir el impacto por pares. Si un bloqueo involuntario afecta a una identidad fuera del alcance del ensayo o se pierde la capacidad de restaurar la política, detener la corrida y registrar el estado observado. Verificar que se haya restablecido la configuración inicial antes de reanudar.
+
+\subsection{Registro mínimo de evidencia}
+\begin{tabularx}{\linewidth}{@{}L{39mm}Y@{}}
+\toprule
+\textbf{Registro} & \textbf{Contenido requerido} \\
+\midrule
+Identificación de la corrida & Identificador de caso, identificadores únicos de corrida y evento, escenario, identificador y orden del par, modo, ventana de observación, versión, configuración y revisión de los datos de ensayo. \\
+\addlinespace
+Resultado esperado y observado & Criterio, observación, unidad, denominador y mediciones originales. Incluir el alcance del medidor y los límites temporales. \\
+\addlinespace
+Referencias de evidencia & Según el caso, registros depurados, exportaciones de sondeos, capturas del estado de las reglas, marcas de tiempo, capturas del panel o registros del buzón de prueba y del registro auditable. \\
+\addlinespace
+Estado del caso & Aprobado, Fallido, Bloqueado o No ejecutado. Incluir el motivo, la desviación, la referencia del defecto y el identificador de la repetición, según corresponda. \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Finalización e interpretación}
+El ciclo concluye cuando cada caso tiene un estado, cada indicador medible tiene un resultado o una limitación documentada, y se han revisado las fallas y desviaciones. Una prueba principal se aprueba cuando la evidencia cumple sus criterios. Un bloqueo fuera del alcance o una regla residual insegura impide aprobar la versión del prototipo de laboratorio. Si se requieren metas de impacto, acordar sus valores antes de evaluar el primer par.
+
+Presentar los resultados del modelo en el conjunto reservado, los resultados funcionales del laboratorio y las estimaciones de impacto por pares con sus evidencias. Indicar el volumen de datos de respaldo, las interrupciones que seguían abiertas al cierre y las mediciones faltantes. Las conclusiones se limitan a la versión, las condiciones de laboratorio y las ventanas de incidentes ensayadas.
+
+\subsection{Referencias del proyecto}
+{\small
+[1] N. F. Azú Perlaza y O. T. Muñoz Burgos, \emph{Informe del Proyecto Integrador CyberDefense AI}, capítulos 1 y 2. Incluye los objetivos, requisitos, arquitectura y criterios de aceptación en \texttt{latex/ReportePI.pdf}.\par
+[2] Repositorio de CyberDefense AI, \texttt{README.md}, arquitectura y descripción de los componentes.\par
+[3] Repositorio de CyberDefense AI, \texttt{backend/test\_auth\_api.py}, recurso propuesto para las pruebas de regresión de autenticación.\par
+}
+
+\end{document}

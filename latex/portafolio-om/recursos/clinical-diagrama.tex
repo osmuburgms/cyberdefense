@@ -1,0 +1,17 @@
+\begin{tikzpicture}[
+    x=1mm, y=1mm,
+    etapa/.style={draw=Accent, rounded corners=1.4mm, fill=white,
+      minimum width=17mm, minimum height=11mm, inner sep=1mm,
+      align=center, text=Navy, font=\fontsize{8}{9}\selectfont},
+    flujo/.style={draw=Accent, semithick, -{Stealth[length=1.6mm,width=1.35mm]}}
+]
+  \path[use as bounding box] (0,0) rectangle (68,34);
+  \draw[rounded corners=1.6mm,draw=Line,fill=Pale] (0.5,4) rectangle (67.5,30);
+  \node[anchor=west,text=Navy,font=\bfseries\fontsize{8}{9}\selectfont]
+    at (2,25) {Kubernetes};
+  \node[etapa] (ui) at (11,13.5) {Interfaz\\Nginx};
+  \node[etapa] (api) at (34,13.5) {API\\Flask};
+  \node[etapa] (pvc) at (57,13.5) {Archivos\\PVC};
+  \draw[flujo] (ui.east) -- (api.west);
+  \draw[flujo] (api.east) -- (pvc.west);
+\end{tikzpicture}%

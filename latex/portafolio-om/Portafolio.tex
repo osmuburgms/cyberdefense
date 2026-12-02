@@ -1,0 +1,220 @@
+\documentclass[10pt,a5paper]{article}
+
+\usepackage[top=11mm,bottom=12mm,left=12mm,right=12mm,footskip=6mm]{geometry}
+\usepackage{fontspec}
+\setsansfont[Path=../,BoldFont=arialbd.ttf,ItalicFont=ariali.ttf,
+  BoldItalicFont=arialbi.ttf]{arial.ttf}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{hyperref}
+\usepackage{qrcode}
+
+\definecolor{Navy}{HTML}{18264B}
+\definecolor{Accent}{HTML}{007F9E}
+\definecolor{Pale}{HTML}{E9F5F8}
+\definecolor{Ink}{HTML}{22304A}
+\definecolor{Line}{HTML}{C0DCE6}
+
+\input{perfil}
+\hypersetup{
+  colorlinks=true,linkcolor=Navy,urlcolor=Navy,
+  pdftitle={Portafolio de proyectos},
+  pdfauthor={\NombreCompleto},
+  pdfsubject={Ingeniería en Telemática, ESPOL},
+  pdflang={es-EC}
+}
+\urlstyle{same}
+\setlength{\parindent}{0pt}
+\setlength{\fboxsep}{2mm}
+\setlength{\fboxrule}{0.35pt}
+\raggedright
+\raggedbottom
+
+\newcommand{\MarcaESPOL}{\includegraphics[width=52mm]{recursos/logo-espol.png}\par}
+\newcommand{\PieInicial}{%
+  \vfill
+  {\color{Line}\hrule}
+  \vspace{2mm}
+  \hfill{\small\color{Navy} ESPOL \enspace/\enspace \AnioPortafolio}\par
+}
+\newcommand{\EncabezadoInicial}[1]{%
+  \MarcaESPOL
+  \vspace{12mm}
+  {\color{Navy}\bfseries\fontsize{27}{29}\selectfont #1\par}
+  \vspace{5mm}
+  {\color{Accent}\rule{19mm}{0.8pt}\par}
+}
+\newcommand{\AcentoPortada}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \draw[Accent,line width=0.6pt]
+      ([xshift=6mm]current page.north west) -- ([xshift=6mm]current page.south west);
+    \draw[Accent,line width=0.6pt]
+      ([yshift=18mm]current page.south west) -- ++(31mm,0);
+    \draw[Accent,line width=0.6pt]
+      ([xshift=6mm,yshift=18mm]current page.south west) circle[radius=9mm];
+  \end{tikzpicture}%
+}
+\newcommand{\ContactoPortada}[3]{%
+  \noindent\href{#2}{%
+    \raisebox{-0.15em}{\includegraphics[height=0.95em]{recursos/iconos/#1.pdf}}%
+    \hspace{0.55em}#3}%
+  \par
+}
+
+\makeatletter
+\newcommand*{\IndiceDeProyectos}{\@starttoc{toc}}
+\renewcommand*{\l@section}[2]{%
+  \par\noindent
+  \begingroup
+  \renewcommand*{\numberline}[1]{%
+    \makebox[10mm][l]{\color{Accent}\bfseries\fontsize{17}{18}\selectfont ##1}}%
+  \hbox to \linewidth{\color{Navy}\bfseries #1\hfil\mdseries #2}\par
+  \vspace{2mm}%
+  {\color{Line}\hrule}%
+  \endgroup
+  \vspace{5mm}%
+}
+\def\ps@ficha{%
+  \let\@oddhead\@empty
+  \def\@oddfoot{\hfil\small\color{Navy}\thepage\hfil}%
+  \let\@evenhead\@oddhead
+  \let\@evenfoot\@oddfoot
+}
+\makeatother
+
+\newenvironment{ficha}[2]{%
+  \clearpage
+  \thispagestyle{ficha}
+  \phantomsection
+  \addcontentsline{toc}{section}{\protect\numberline{\thepage}#2}%
+  {\small\bfseries\color{Accent}\MakeUppercase{#1}\par}
+  \vspace{2mm}
+  {\color{Navy}\bfseries\fontsize{21}{23}\selectfont #2\par}
+  \vspace{3mm}
+  {\color{Line}\hrule}
+  \vspace{3mm}
+}{\par}
+
+\newcommand{\Indicador}[2]{%
+  {\color{Accent}\bfseries\fontsize{18}{19}\selectfont #1\par}%
+  \vspace{0.6mm}%
+  {\small\color{Navy}#2\par}%
+}
+\newcommand{\Destacados}[5]{%
+  {\small\bfseries\color{Navy} Resultados destacados\par}%
+  \vspace{1.5mm}%
+  \noindent
+  \colorbox{Pale}{%
+    \begin{minipage}[c][36mm][c]{0.30\linewidth}
+      \centering
+      \Indicador{#1}{#2}
+      \vspace{2.3mm}
+      \Indicador{#3}{#4}
+    \end{minipage}}%
+  \hfill
+  \fcolorbox{Line}{white}{%
+    \begin{minipage}[c][36mm][c]{0.61\linewidth}
+      \centering #5
+    \end{minipage}}%
+  \par\vspace{4mm}%
+}
+\newcommand{\Campo}[2]{%
+  \begin{minipage}[t]{0.478\linewidth}
+    \vspace{0pt}%
+    {\color{Line}\hrule}%
+    \vspace{1.4mm}%
+    {\small\bfseries\color{Navy}#1\par}%
+    \vspace{0.8mm}%
+    {\fontsize{9.3}{11.4}\selectfont\raggedright #2\par}%
+  \end{minipage}%
+}
+\newcommand{\Fila}[4]{%
+  \noindent\Campo{#1}{#2}\hfill\Campo{#3}{#4}\par
+  \vspace{3mm}%
+}
+\newcommand{\Evidencias}[3]{%
+  \vfill
+  {\color{Line}\hrule}%
+  \vspace{2mm}%
+  \noindent
+  \begin{minipage}[c]{0.76\linewidth}
+    {\small\bfseries\color{Navy}Evidencias\par}
+    \vspace{0.8mm}
+    {\small\href{#1}{#2}\par}
+    \vspace{0.8mm}
+    {\footnotesize #3\par}
+  \end{minipage}%
+  \hfill
+  \href{#1}{\qrcode[nolink,level=M,height=20mm]{#1}}%
+  \par
+}
+
+\begin{document}
+\color{Ink}
+\pagestyle{empty}
+\pagenumbering{roman}
+
+\MarcaESPOL
+\AcentoPortada\par
+\vspace*{60mm}
+{\color{Navy}\bfseries\fontsize{33}{34}\selectfont
+  PORTAFOLIO\\DE PROYECTOS\par}
+\vspace{5mm}
+{\color{Accent}\rule{26mm}{0.9pt}\par}
+\vspace{5mm}
+{\color{Navy}\bfseries\Large\NombreCompleto\par}
+\vspace{2mm}
+\CarreraPortafolio\par
+\FacultadPortafolio\par
+\ifx\SemestrePortafolio\empty\else \SemestrePortafolio\par\fi
+\vspace{3mm}
+\ifx\CorreoPortafolio\empty\else
+  \ContactoPortada{envelope}{mailto:\CorreoPortafolio}{\CorreoPortafolio}
+\fi
+\ContactoPortada{github}{\GitHubPortafolio}{github.com/osmuburgms}
+\ifx\LinkedInPortafolio\empty\else
+  \ContactoPortada{linkedin}{\LinkedInPortafolio}{LinkedIn}
+\fi
+\PieInicial
+
+\clearpage
+\EncabezadoInicial{Sobre mí}
+\vspace{4mm}
+\begin{minipage}[c]{0.34\linewidth}
+  \centering
+  \begin{tikzpicture}
+    \clip (0,0) circle[radius=17.5mm];
+    \node[inner sep=0pt] {\includegraphics[width=35mm]{recursos/retrato.jpg}};
+  \end{tikzpicture}
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.61\linewidth}
+  {\large\bfseries\color{Navy}\NombreCompleto\par}
+  \vspace{2mm}
+  {\small Estudiante de \CarreraPortafolio\par}
+  \vspace{1mm}
+  {\small\color{Accent}Redes, ciberseguridad y sistemas embebidos\par}
+\end{minipage}
+\par\vspace{8mm}
+{\fontsize{11}{15}\selectfont\PresentacionPortafolio\par}
+\vspace{7mm}
+{\large\bfseries\color{Navy}Stack técnico y metodologías\par}
+\vspace{2mm}
+{\color{Line}\hrule}
+\vspace{3mm}
+\StackPortafolio
+\PieInicial
+
+\clearpage
+\EncabezadoInicial{Tabla de contenido}
+\vspace{8mm}
+\IndiceDeProyectos
+\PieInicial
+
+\clearpage
+\pagenumbering{arabic}
+\input{proyectos}
+\end{document}

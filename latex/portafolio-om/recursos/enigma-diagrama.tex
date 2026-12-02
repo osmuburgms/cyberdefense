@@ -1,0 +1,21 @@
+\begin{tikzpicture}[
+    x=1mm, y=1mm,
+    etapa/.style={
+        draw=Accent, rounded corners=1.4mm, fill=white,
+        minimum width=19mm, minimum height=11mm,
+        inner sep=1mm, outer sep=1pt, align=center, text=Navy,
+        font=\fontsize{8}{9}\selectfont
+    },
+    flujo/.style={draw=Accent, semithick, -{Stealth[length=1.6mm,width=1.35mm]}}
+]
+    \path[use as bounding box] (0,0) rectangle (68,34);
+    \node[etapa, fill=Pale] (rfid) at (11,25) {RFID\\5 lectores};
+    \node[etapa] (esp) at (34,25) {ESP32-C6};
+    \node[etapa] (mqtt) at (57,25) {MQTT};
+    \node[etapa] (backend) at (57,9) {Python\\Socket.IO};
+    \node[etapa, fill=Pale] (tablero) at (11,9) {Tablero web\\\(5\times5\)};
+    \draw[flujo] (rfid.east) -- (esp.west);
+    \draw[flujo] (esp.east) -- (mqtt.west);
+    \draw[flujo] (mqtt.south) -- (backend.north);
+    \draw[flujo] (backend.west) -- (tablero.east);
+\end{tikzpicture}%

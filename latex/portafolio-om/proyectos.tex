@@ -1,0 +1,117 @@
+\begin{ficha}{Proyecto Integrador · Ciberseguridad y redes}{CyberDefense AI}
+  \Destacados{0,93}{F1 macro del clasificador}{593\,238}{flujos en la prueba}
+    {\input{recursos/cyberdefense-diagrama}}
+  \Fila{Reto / Problema}
+    {Detectar tráfico anómalo y actuar sobre la red sin depender de que un operador correlacione cada alerta manualmente.}
+    {Objetivo}
+    {Integrar detección con aprendizaje automático, respuesta mediante SDN y seguimiento de incidentes en un panel web.}
+  \Fila{Mi aporte}
+    {Integré funciones de la plataforma y el acceso por roles. Implementé avisos de alerta por correo y adapté el panel a distintas pantallas.}
+    {Metodología / Proceso}
+    {Agrupamos paquetes en flujos con Scapy y evaluamos LightGBM. Integramos Ryu/OpenFlow, FastAPI, React, MongoDB y el registro en Solana.}
+  \Fila{Resultados clave}
+    {El prototipo reunió detección, mitigación y registro de alertas. El modelo alcanzó 99,78\,\% de exactitud en una prueba offline de 14 clases.}
+    {Conclusiones / Aprendizajes}
+    {Con clases desbalanceadas, el F1 macro ayuda a interpretar el desempeño de categorías que la exactitud global puede ocultar.}
+  \Evidencias{https://github.com/osmuburgms/cyberdefense/tree/feature/cyberdefenseIA}
+    {github.com/osmuburgms/cyberdefense}
+    {\href{https://github.com/osmuburgms/cyberdefense/blob/feature/cyberdefenseIA/latex/ReportePI.pdf}{Informe del equipo}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/cyberdefense/commit/bceb39667a0088c3936f6508b1f2be95e6b5a156}{Acceso por roles}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/cyberdefense/commit/b24c860be33f2d3df80df6afe8a8f784b2a397e4}{Notificaciones}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/cyberdefense/commit/da3b9b2b9931224416996148f940262d7e2c751e}{Panel web}}
+\end{ficha}
+
+\begin{ficha}{Sistemas en la Nube}{Historias clínicas en la nube}
+  \Destacados{2}{servicios de aplicación}{1}{volumen persistente}
+    {\input{recursos/clinical-diagrama}}
+  \Fila{Reto / Problema}
+    {Organizar el registro y la consulta de historias con imágenes en una aplicación cuyas instancias pudieran reemplazarse sin perder archivos.}
+    {Objetivo}
+    {Construir un prototipo académico con datos ficticios y desplegar sus componentes web en Kubernetes con almacenamiento persistente.}
+  \Fila{Mi aporte}
+    {Contribuí al frontend y al backend, trabajé en la administración de cuentas y solicitudes de contraseña y actualicé los manifiestos de despliegue.}
+    {Metodología / Proceso}
+    {Empaquetamos Nginx y Flask en imágenes Docker separadas. En Kubernetes usamos servicios internos, un volumen persistente y sondas de salud.}
+  \Fila{Resultados clave}
+    {El prototipo permite registrar, buscar y consultar historias de demostración. El repositorio contiene los dos contenedores y el despliegue en kind.}
+    {Conclusiones / Aprendizajes}
+    {Separar la interfaz, la API y el almacenamiento permite actualizar componentes y conservar el estado de la aplicación.}
+  \Evidencias{https://github.com/osmuburgms/cloud-clinical-diagnoses}
+    {github.com/osmuburgms/cloud-clinical-diagnoses}
+    {\href{https://github.com/osmuburgms/cloud-clinical-diagnoses/blob/main/docs/arquitectura-clinical-diagnoses.svg}{Arquitectura de despliegue}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/cloud-clinical-diagnoses/commit/3b3bbfc08a1aff35c14c4216a86fbae7ef94c094}{Cambios y manifiestos}}
+\end{ficha}
+
+\begin{ficha}{IoT y sistemas embebidos}{Enigma · tablero RFID}
+  \Destacados{5 × 5}{tablero de juego}{5}{lectores RFID}
+    {\input{recursos/enigma-diagrama}}
+  \Fila{Reto / Problema}
+    {Vincular un juego de deducción con piezas físicas a una interfaz web que reflejara las lecturas RFID a medida que ocurrieran.}
+    {Objetivo}
+    {Construir un tablero interactivo que mostrara pistas, actualizara la partida y validara las respuestas de forma automática.}
+  \Fila{Mi aporte}
+    {Incorporé el firmware ESP32-C6 con RFID y MQTT, ajusté la asociación de etiquetas en la lógica del juego y actualicé casos de prueba de lectura.}
+    {Metodología / Proceso}
+    {Conectamos lectores MFRC522 a un ESP32-C6. El backend Python/Flask en Raspberry Pi procesa eventos MQTT y actualiza la web con Socket.IO.}
+  \Fila{Resultados clave}
+    {El repositorio integra firmware, tablero web, pistas y validación automática. Incluye pruebas que simulan lecturas RFID.}
+    {Conclusiones / Aprendizajes}
+    {Poder simular eventos del dispositivo permite comprobar las reglas del juego y diagnosticar la integración con los lectores por separado.}
+  \Evidencias{https://github.com/osmuburgms/enigma}
+    {github.com/osmuburgms/enigma}
+    {\href{https://github.com/osmuburgms/enigma/commit/47dca45592830f67de0974e5e20cad96ab3c2ae3}{Integración RFID y MQTT}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/enigma/commit/db757d93ce83630395ae40cc8c91acf007dfd91d}{Pruebas de lectura}}
+\end{ficha}
+
+\begin{ficha}{Sistemas embebidos e IoT}{Ping Point · práctica de puntería}
+  \Destacados{12}{sensores de impacto}{2}{modos de juego}
+    {\includegraphics[width=0.96\linewidth,height=30mm,keepaspectratio]{recursos/ping-point.png}\par
+     \vspace{0.6mm}{\footnotesize Prototipo de entrenamiento}}
+  \Fila{Reto / Problema}
+    {Dar retroalimentación inmediata durante la práctica de puntería en tenis de mesa, con ejercicios que se puedan repetir y comparar.}
+    {Objetivo}
+    {Diseñar un prototipo que señalara objetivos, detectara impactos, mostrara el marcador y guardara el resultado de cada partida.}
+  \Fila{Mi aporte}
+    {Publiqué y documenté el firmware del ESP32 y su integración con los sensores, la señalización por LED y el registro de puntajes en Firebase.}
+    {Metodología / Proceso}
+    {Programamos el ESP32 con Arduino C++ y PlatformIO. Cada impacto se asocia a una zona de la tira LED y el marcador se muestra en una LCD.}
+  \Fila{Resultados clave}
+    {El prototipo ofrece partidas de 60 segundos o 10 intentos iniciales, dos niveles y registro de puntaje y modo en Firebase Realtime Database.}
+    {Conclusiones / Aprendizajes}
+    {Separar la respuesta local del guardado remoto permite mostrar el resultado de cada impacto durante el ejercicio.}
+  \Evidencias{https://github.com/osmuburgms/ping-point}
+    {github.com/osmuburgms/ping-point}
+    {\href{https://github.com/osmuburgms/ping-point/blob/main/Ping\%20Point\%20P108\%20G1\%20SE.pdf}{Póster del equipo}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/ping-point/commit/6bd07db6881c9ed13ed762dd4a13b6b359d82e73}{Firmware documentado}}
+\end{ficha}
+
+\begin{ficha}{Aplicaciones Móviles y Servicios Telemáticos}{HotelApp · gestión hotelera}
+  \Destacados{3}{perfiles de usuario}{1}{prototipo de cerradura}
+    {\includegraphics[height=30mm]{recursos/hotel-huesped.png}
+     \hspace{3mm}
+     \includegraphics[height=30mm]{recursos/hotel-personal.png}\par
+     \vspace{0.6mm}{\footnotesize Registro de ingreso y atención de solicitudes}}
+  \Fila{Reto / Problema}
+    {Digitalizar el registro de huéspedes y el seguimiento de solicitudes en hoteles boutique y hostales con procesos manuales.}
+    {Objetivo}
+    {Crear una app para coordinar el ingreso, la salida, los servicios de habitación y una demostración de control de acceso.}
+  \Fila{Mi aporte}
+    {Contribuí a la estructura Flutter, los modelos y servicios Firebase, y la integración del ESP32-S3. Trabajé en la asignación de solicitudes al personal.}
+    {Metodología / Proceso}
+    {Organizamos las vistas y permisos por rol. Usamos Flutter/Dart, Firebase y un ESP32-S3 para el prototipo de apertura.}
+  \Fila{Resultados clave}
+    {La app reúne vistas para huéspedes, personal y administración. El repositorio incluye capturas de los flujos y el firmware del prototipo.}
+    {Conclusiones / Aprendizajes}
+    {Modelar el estado y la asignación de cada solicitud ayuda a coordinar la atención cuando llegan varios pedidos a la vez.}
+  \Evidencias{https://github.com/osmuburgms/hotel-app}
+    {github.com/osmuburgms/hotel-app}
+    {\href{https://github.com/osmuburgms/hotel-app/blob/main/documentation/main.tex}{Memoria y roles del equipo}
+      \enspace·\enspace
+      \href{https://github.com/osmuburgms/hotel-app/commit/f1eef5ae1ef07a27db26605b41c3dbcb497bd1f3}{Cambios en solicitudes}}
+\end{ficha}
