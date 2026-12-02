@@ -6,8 +6,9 @@
 
 El Código~\ref{lst:entrenamiento} presenta el script con el que se entrena el modelo de detección descrito en la Sección~\ref{sec:ia}. El script carga el conjunto de entrenamiento balanceado y el conjunto de prueba, codifica las 14 etiquetas, entrena el clasificador LightGBM con los hiperparámetros indicados, evalúa el modelo sobre la prueba y guarda el modelo y el codificador como artefactos.
 
-\lstinputlisting[language=Python,
-    caption={Script de entrenamiento del modelo LightGBM (\texttt{entrenar\_lightgbm\_final.py}).},
-    label={lst:entrenamiento},
-    literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1 {¡}{{!`}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1,
-    numbers=left, numberstyle=\tiny\color{gray}, frame=tb]{anexos/entrenar_lightgbm_final.py}
+\lstinputlisting[
+    style=apendice,
+    language=Python,
+    caption={Entrenamiento de LightGBM en Python.},
+    label={lst:entrenamiento}
+]{anexos/entrenar_lightgbm_final.py}

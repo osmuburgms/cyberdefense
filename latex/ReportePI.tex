@@ -66,8 +66,36 @@ BoldItalicFont=arialbi.ttf,
 \renewcommand{\listalgorithmname}{\'INDICE DE ALGORITMOS}
 
 \usepackage{listings}
-\renewcommand{\lstlistingname}{C\'odigo}% Listing -> Algorithm
-\renewcommand{\lstlistlistingname}{\'INDICE DE CODIGOS DE PROGRAMA}
+\renewcommand{\lstlistingname}{C\'odigo}
+\renewcommand{\lstlistlistingname}{\'INDICE DE C\'ODIGOS DE PROGRAMA}
+
+\lstdefinestyle{apendice}{
+  basicstyle=\footnotesize\ttfamily\setstretch{1},
+  keywordstyle=\bfseries\color{blue!65!black},
+  commentstyle=\color{green!35!black},
+  stringstyle=\color{violet!75!black},
+  backgroundcolor=\color{black!3},
+  frame=tb,
+  framexleftmargin=4pt,
+  rulecolor=\color{black!20},
+  belowcaptionskip=5pt,
+  numbers=left,
+  numberstyle=\tiny\color{black!65},
+  numbersep=8pt,
+  xleftmargin=2em,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  % Los saltos de listings usan las penalizaciones de guionado de TeX.
+  everydisplay={\hyphenpenalty=50\relax\exhyphenpenalty=50\relax},
+  breaklines=true,
+  tabsize=4,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+           {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {ü}{{\"u}}1 {Ü}{{\"U}}1
+           {¡}{{\textexclamdown}}1 {¿}{{\textquestiondown}}1,
+}
 
 \usepackage{multirow}
 
@@ -90,32 +118,6 @@ BoldItalicFont=arialbi.ttf,
 \renewcommand{\figurename}{\textbf{Figura}}
 \renewcommand{\thefigure}{\textbf{\arabic{figure}}}
 \renewcommand{\thetable}{\textbf{\arabic{table}}}
-
-%--- AJUSTES MANUALES PARA CODIGOS ---%
-
-\usepackage{listings}
-\usepackage{color}
-
-\definecolor{dkgreen}{rgb}{0,0.6,0}
-\definecolor{gray}{rgb}{0.5,0.5,0.5}
-\definecolor{mauve}{rgb}{0.58,0,0.82}
-
-\lstset{frame=tb,
-  language=Java,
-  aboveskip=3mm,
-  belowskip=3mm,
-  showstringspaces=false,
-  columns=flexible,
-  basicstyle={\footnotesize\ttfamily\justifying},
-  numbers=none,
-  numberstyle=\tiny\color{gray},
-  keywordstyle=\color{blue},
-  commentstyle=\color{dkgreen},
-  stringstyle=\color{mauve},
-  breaklines=true,
-  breakatwhitespace=true,
-  tabsize=3
- }
 
 % En el front-end al final de los usepackages
 \usepackage[natbib=true,backend=biber,sorting=nyt,style=apa]{biblatex}
