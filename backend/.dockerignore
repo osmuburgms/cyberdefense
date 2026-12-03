@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!requirements.txt
+!main.py
+!notifications.py
+!settings.py
+!crear_usuarios_iniciales.py

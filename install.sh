@@ -4,6 +4,24 @@ set -e
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 
+case "${1:-}" in
+    ""|--docker) ;;
+    -h|--help)
+        echo "Uso: ./install.sh [--docker]"
+        echo "Con --docker prepara Ubuntu para Docker Compose y la red VNX/LXC/OVS."
+        echo "Sin opciones realiza la instalación local original."
+        exit 0
+        ;;
+    *)
+        echo "Uso: ./install.sh [--docker]" >&2
+        exit 2
+        ;;
+esac
+if [ "$#" -gt 1 ]; then
+    echo "Uso: ./install.sh [--docker]" >&2
+    exit 2
+fi
+
 # =========================
 # VALIDACIÓN DEL PROYECTO
 # =========================
@@ -23,9 +41,6 @@ fi
 
 echo "Directorio del proyecto OK ✅"
 
-echo "========== ACTUALIZANDO SISTEMA =========="
-sudo apt update && sudo apt upgrade -y
-
 # =========================
 # FUNCIONES ÚTILES
 # =========================
@@ -41,6 +56,139 @@ install_if_missing() {
         echo "$1 ya está instalado"
     fi
 }
+
+VNX_CORE_PACKAGES=(
+    bridge-utils expect genisoimage graphviz
+    libappconfig-perl libdbi-perl liberror-perl libexception-class-perl
+    libfile-homedir-perl libio-pty-perl libmath-round-perl libnetaddr-ip-perl
+    libnet-ip-perl libnet-ipv6addr-perl libnet-pcap-perl libnet-telnet-perl
+    libreadonly-perl libswitch-perl libsys-virt-perl libterm-readline-perl-perl
+    libxml-checker-perl libxml-dom-perl libxml-libxml-perl libxml-parser-perl
+    libxml-tidy-perl lxc lxc-templates openvswitch-switch pv
+    uml-utilities vlan lsof libvirt-clients libvirt-daemon-system
+)
+
+install_vnx() (
+    if sudo vnx -V >/dev/null 2>&1; then
+        echo "VNX ya está instalado"
+        exit 0
+    fi
+
+    local download_dir archive_file
+    local -a source_dirs
+    download_dir="$(mktemp -d)"
+    trap 'rm -r -- "$download_dir"' EXIT
+
+    echo "Instalando VNX..."
+    archive_file="${VNX_ARCHIVE:-$download_dir/vnx.tar.gz}"
+    if [ -z "${VNX_ARCHIVE:-}" ]; then
+        if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --retry-all-errors \
+            --connect-timeout 15 --max-time 120 \
+            https://vnx.dit.upm.es/vnx/vnx-latest.tgz -o "$archive_file"; then
+            echo "No se pudo descargar VNX de la UPM. Puedes indicar un archivo local con VNX_ARCHIVE." >&2
+            exit 1
+        fi
+    fi
+    tar -xzf "$archive_file" --no-same-owner -C "$download_dir"
+    shopt -s nullglob
+    source_dirs=("$download_dir"/vnx-*-*)
+    if [ "${#source_dirs[@]}" -ne 1 ] || [ ! -x "${source_dirs[0]}/install_vnx" ]; then
+        echo "No se encontró install_vnx en el archivo descargado de la UPM." >&2
+        exit 1
+    fi
+
+    cd "${source_dirs[0]}"
+    sudo ./install_vnx
+    sudo vnx -V
+)
+
+configure_vnx() {
+    if [ ! -f /etc/vnx.conf ]; then
+        sudo cp /usr/share/vnx/etc/vnx.conf.sample /etc/vnx.conf
+    fi
+    sudo sed -i -E \
+        -e "s/^( *overlayfs_workdir_option *= *)'no'/\1'yes'/" \
+        -e "s/^( *union_type *= *)'aufs'/\1'overlayfs'/" \
+        -e "s/^( *lxc_console_cmd *= *).*/\1lxc-attach/" \
+        /etc/vnx.conf
+}
+
+install_docker_from_repository() {
+    local suite architecture
+    suite="$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-$VERSION_CODENAME}")"
+    architecture="$(dpkg --print-architecture)"
+    sudo install -m 0755 -d /etc/apt/keyrings
+    sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    sudo chmod a+r /etc/apt/keyrings/docker.asc
+    sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $suite
+Components: stable
+Architectures: $architecture
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+    sudo apt-get update
+    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+install_docker_host() {
+    if [ "$(. /etc/os-release && printf '%s' "$ID")" != ubuntu ]; then
+        echo "La preparación con --docker está prevista para Ubuntu." >&2
+        return 1
+    fi
+
+    echo "========== DEPENDENCIAS DEL ANFITRIÓN =========="
+    sudo apt-get update
+    sudo apt-get install -y --no-install-recommends \
+        ca-certificates curl wget openssl util-linux iproute2 net-tools \
+        tar xz-utils apparmor lxcfs rsync uidmap qemu-system-x86 "${VNX_CORE_PACKAGES[@]}"
+
+    echo "========== DOCKER ENGINE Y COMPOSE =========="
+    if ! command_exists docker || ! docker compose version >/dev/null 2>&1 || ! docker buildx version >/dev/null 2>&1; then
+        if [ "$(dpkg-query -W -f='${db:Status-Status}' docker.io 2>/dev/null)" = installed ]; then
+            sudo apt-get install -y docker-compose-v2 docker-buildx
+        else
+            install_docker_from_repository
+        fi
+    fi
+    sudo systemctl enable --now docker openvswitch-switch
+    docker compose version
+    docker buildx version
+    if ! docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
+        sudo docker info --format '{{.ServerVersion}}' >/dev/null
+        echo "El usuario que ejecute ips_manager.sh necesita acceso al daemon de Docker." >&2
+        echo "Si está autorizado para administrar Docker, agrégalo al grupo docker y vuelve a iniciar sesión." >&2
+    fi
+
+    echo "========== VNX, LXC Y OPEN VSWITCH =========="
+    install_vnx
+    configure_vnx
+    sudo systemctl enable --now libvirtd.socket
+    if ! sudo virsh -c qemu:///system net-info default >/dev/null 2>&1; then
+        sudo virsh -c qemu:///system net-define /usr/share/libvirt/networks/default.xml
+    fi
+    sudo virsh -c qemu:///system net-autostart default
+    sudo ovs-vsctl --timeout=5 show >/dev/null
+
+    if ! sudo test -d /usr/share/vnx/filesystems/rootfs_lxc_ubuntu64; then
+        echo "El escenario VNX requiere /usr/share/vnx/filesystems/rootfs_lxc_ubuntu64."
+        echo "Descarga el rootfs LXC Ubuntu de 64 bits con sudo vnx_download_rootfs"
+        echo "desde /usr/share/vnx/filesystems y enlázalo como rootfs_lxc_ubuntu64."
+    fi
+
+    echo "Preparación del anfitrión completada."
+    echo "Configura docker/.env a partir de docker/.env.example."
+    echo "Construye y levanta los servicios con ./ips_manager.sh build y ./ips_manager.sh start."
+}
+
+if [ "${1:-}" = "--docker" ]; then
+    install_docker_host
+    exit 0
+fi
+
+echo "========== ACTUALIZANDO SISTEMA =========="
+sudo apt update && sudo apt upgrade -y
 
 venv_is_usable() {
     local venv_dir="$1"
@@ -82,15 +230,9 @@ for pkg in "${BASE_PACKAGES[@]}"; do
 done
 
 VNX_PACKAGES=(
-    bash-completion bridge-utils expect genisoimage graphviz
-    libappconfig-perl libdbi-perl liberror-perl libexception-class-perl
-    libfile-homedir-perl libio-pty-perl libmath-round-perl libnetaddr-ip-perl
-    libnet-ip-perl libnet-ipv6addr-perl libnet-pcap-perl libnet-telnet-perl
-    libreadonly-perl libswitch-perl libsys-virt-perl libterm-readline-perl-perl
-    libxml-checker-perl libxml-dom-perl libxml-libxml-perl libxml-parser-perl
-    libxml-tidy-perl lxc lxc-templates openvswitch-switch picocom pv qemu-kvm
-    screen tree uml-utilities virt-manager virt-viewer vlan w3m wmctrl xdotool
-    xfce4-terminal xterm lsof libvirt-clients libvirt-daemon-system
+    "${VNX_CORE_PACKAGES[@]}"
+    bash-completion picocom screen tree virt-manager virt-viewer w3m wmctrl
+    qemu-kvm xdotool xfce4-terminal xterm
 )
 
 echo "========== VNX DEPENDENCIES =========="
@@ -111,21 +253,7 @@ sudo systemctl start openvswitch-switch || true
 # =========================
 echo "========== VNX =========="
 
-if ! sudo vnx -V >/dev/null 2>&1; then
-    echo "Instalando VNX..."
-
-    mkdir -p /tmp/vnx-update
-    cd /tmp/vnx-update
-    rm -rf vnx-*
-
-    wget http://vnx.dit.upm.es/vnx/vnx-latest.tgz
-    tar xfvz vnx-latest.tgz
-    cd vnx-*-*
-
-    sudo ./install_vnx
-else
-    echo "VNX ya instalado"
-fi
+install_vnx
 
 sudo sed -i 's|^#\?security_driver.*|security_driver = "none"|' /etc/libvirt/qemu.conf
 sudo sed -i 's|^#\?user.*|user = "root"|' /etc/libvirt/qemu.conf
@@ -133,13 +261,7 @@ sudo sed -i 's|^#\?group.*|group = "root"|' /etc/libvirt/qemu.conf
 
 sudo systemctl restart libvirtd 2>/dev/null || sudo systemctl restart libvirt-bin
 
-if [ ! -f /etc/vnx.conf ]; then
-    sudo cp /usr/share/vnx/etc/vnx.conf.sample /etc/vnx.conf
-fi
-
-sudo sed -i "s/overlayfs_workdir_option = 'no'/overlayfs_workdir_option = 'yes'/" /etc/vnx.conf
-sudo sed -i "s/union_type='aufs'/union_type='overlayfs'/" /etc/vnx.conf
-sudo sed -i "s/lxc_console_cmd=.*/lxc_console_cmd=lxc-attach/" /etc/vnx.conf
+configure_vnx
 
 if [ ! -L /etc/libvirt/qemu/networks/autostart/default.xml ]; then
     sudo ln -s /etc/libvirt/qemu/networks/default.xml /etc/libvirt/qemu/networks/autostart/
@@ -152,21 +274,7 @@ echo "========== DOCKER =========="
 
 if ! command_exists docker; then
     echo "Instalando Docker..."
-    sudo install -m 0755 -d /etc/apt/keyrings
-    sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    sudo chmod a+r /etc/apt/keyrings/docker.asc
-
-    echo \
-    "Types: deb
-URIs: https://download.docker.com/linux/ubuntu
-Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
-Components: stable
-Architectures: $(dpkg --print-architecture)
-Signed-By: /etc/apt/keyrings/docker.asc" | \
-    sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null
-
-    sudo apt update
-    sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    install_docker_from_repository
 else
     echo "Docker ya está instalado"
 fi

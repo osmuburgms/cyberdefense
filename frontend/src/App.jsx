@@ -12,8 +12,9 @@ import {
   Terminal, Eraser, Maximize2, LogOut, KeyRound, Mail, Send,
 } from 'lucide-react';
 
-const DEFAULT_BACKEND_URL = 'http://localhost:8001';
-const SOLANA_RPC_URL = 'http://localhost:8899';
+const SAME_ORIGIN = import.meta.env.VITE_SAME_ORIGIN === 'true';
+const DEFAULT_BACKEND_URL = SAME_ORIGIN ? window.location.origin : 'http://localhost:8001';
+const LOCAL_SOLANA_RPC_URL = 'http://localhost:8899';
 const MAX_NOTIFICATIONS = 100;
 const LIVE_MAX_LIMIT = 5000;
 const SEARCH_FETCH_LIMIT = 5000;
@@ -65,7 +66,7 @@ const BASE_WIDGETS = [
   { key: 'services', label: 'Estado de servicios', desc: 'MongoDB y Solana.' },
   { key: 'topology', label: 'Topología', desc: 'Mapa de nodos de SDN_Net.' },
   { key: 'timeline', label: 'Línea de tiempo de integridad', desc: 'Secuencia de eventos recientes.' },
-  { key: 'blockchain', label: 'Último hash blockchain', desc: 'Firma de la última transacción en Solana.' },
+  { key: 'blockchain', label: 'Última firma en Solana', desc: 'Firma de la última transacción en Solana.' },
   { key: 'aiPanel', label: 'Panel de IA', desc: 'Distribución % por tipo de ataque y totales.' },
   { key: 'eventLog', label: 'Registro de eventos en vivo', desc: 'Lista de alertas en tiempo real.' },
 ];
@@ -155,6 +156,7 @@ function loadSettings() {
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    backendUrl: SAME_ORIGIN ? DEFAULT_BACKEND_URL : (s.backendUrl || DEFAULT_BACKEND_URL),
     widgets,
     notifications: { ...DEFAULT_SETTINGS.notifications, ...(s.notifications || {}) },
     topology: { ...DEFAULT_SETTINGS.topology, ...(s.topology || {}) },
@@ -296,7 +298,7 @@ function countActiveFilters(f) {
 }
 
 function solanaExplorerUrl(signature) {
-  return `https://explorer.solana.com/tx/${signature}?cluster=custom&customUrl=${encodeURIComponent(SOLANA_RPC_URL)}`;
+  return `https://explorer.solana.com/tx/${signature}?cluster=custom&customUrl=${encodeURIComponent(LOCAL_SOLANA_RPC_URL)}`;
 }
 
 function playAlertSound() {
@@ -394,19 +396,16 @@ function SectionTitle({ children }) {
   return <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mt-5 mb-1 first:mt-0">{children}</h3>;
 }
 
-// Estado real de un servicio (MongoDB / Solana) según /api/health:
-// 'on' | 'off' | 'unknown'. Si el backend no está conectado o el endpoint no
-// existe todavía, se muestra neutro en vez de un ONLINE falso.
 function serviceState(ok, connected) {
-  if (!connected) return 'unknown';
-  if (ok === undefined || ok === null) return 'on';
+  if (!connected || ok == null) return 'unknown';
   return ok ? 'on' : 'off';
 }
 
 // Anillo de salud: fracción de servicios en línea (gráfico real del panel).
 function HealthRing({ states, isLight }) {
-  const total = states.length;
-  const known = states.filter((s) => s !== 'unknown');
+  const active = states.filter((state) => state !== 'disabled');
+  const total = active.length;
+  const known = active.filter((state) => state !== 'unknown');
   const on = states.filter((s) => s === 'on').length;
   const track = isLight ? '#e2e8f0' : '#0e1829';
   const centerFill = isLight ? '#5d6f8b' : '#9fb0c8';
@@ -451,7 +450,7 @@ function ServicePill({ state }) {
       ? 'border-red-700 bg-red-900/30 text-red-400'
       : 'border-gray-700 bg-gray-900/50 text-gray-500';
   const dot = state === 'on' ? 'bg-green-500' : state === 'off' ? 'bg-red-500' : 'bg-gray-600';
-  const label = state === 'on' ? 'ONLINE' : state === 'off' ? 'OFFLINE' : '—';
+  const label = { on: 'ONLINE', off: 'OFFLINE', disabled: 'DESACTIVADO', unknown: '—' }[state];
   return (
     <span className={`flex items-center gap-1.5 text-xs font-bold font-mono px-2.5 py-1 rounded-full border ${style}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />{label}
@@ -968,12 +967,34 @@ function EventRow({ alert, onClick }) {
 // Misma información que el modal, pero viviendo dentro del panel: cuando el
 // panel se estira, aquí se ve más contenido en vez de letras separadas.
 
+function alertAuditStatus(alert) {
+  switch (alert.blockchain_status) {
+    case 'disabled':
+      return { label: 'Auditoría de Solana desactivada al guardar este evento.' };
+    case 'queued':
+      return { label: 'Registro en Solana en cola.', waiting: true };
+    case 'pending':
+      return { label: 'Transacción pendiente de confirmación.', waiting: true };
+    case 'unconfirmed':
+      return { label: 'La transacción sigue sin confirmar.', warning: true };
+    case 'error':
+      return {
+        label: alert.blockchain_error
+          ? `Falló el registro en Solana: ${alert.blockchain_error}`
+          : 'Falló el registro en Solana.',
+        warning: true,
+      };
+    default:
+      return { label: 'Evento sin transacción en Solana.' };
+  }
+}
+
 function ThreatDetail({ alert, api, related }) {
   const [chain, setChain] = useState({ status: 'idle' });
   const [tries, setTries] = useState(0);
   const [showJson, setShowJson] = useState(false);
   const signature = alert.blockchain_signature;
-  const chainStatus = alert.blockchain_status; // pending | confirmed | unconfirmed | error | undefined
+  const chainStatus = alert.blockchain_status;
 
   const load = useCallback(async () => {
     if (!signature) return;
@@ -1032,7 +1053,7 @@ function ThreatDetail({ alert, api, related }) {
       <section>
         <div className="flex items-center justify-between mb-1.5 gap-2">
           <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Registro en Solana</p>
-          {signature && (
+          {signature && !SAME_ORIGIN && (
             <a
               href={solanaExplorerUrl(signature)}
               target="_blank"
@@ -1047,9 +1068,7 @@ function ThreatDetail({ alert, api, related }) {
         <div className="bg-gray-900/50 border border-gray-700 rounded-lg p-2.5 text-xs space-y-1.5">
           {!signature ? (
             <p className="text-gray-500 font-mono text-[11px]">
-              {chainStatus === 'error'
-                ? `No se pudo registrar${alert.blockchain_error ? `: ${alert.blockchain_error}` : '.'}`
-                : 'Registrando en la blockchain…'}
+              {alertAuditStatus(alert).label}
             </p>
           ) : (
             <>
@@ -1078,7 +1097,7 @@ function ThreatDetail({ alert, api, related }) {
               )}
               {chain.status === 'notyet' && (
                 <p className="text-gray-500 font-mono text-[11px]">
-                  Sellándose en el ledger… {tries >= 3 ? '(pulsa recargar)' : `(reintento ${tries + 1}/3)`}
+                  {tries >= 3 ? 'Transacción no disponible en el ledger.' : `Buscando en el ledger (reintento ${tries + 1}/3)…`}
                 </p>
               )}
               {chain.status === 'error' && (
@@ -1188,7 +1207,7 @@ function AlertDetailModal({ alert, api, onClose, onDeleted, canDelete }) {
   const [deleting, setDeleting] = useState(false);
   const [delError, setDelError] = useState('');
   const signature = alert.blockchain_signature;
-  const chainStatus = alert.blockchain_status; // pending | confirmed | unconfirmed | error | undefined
+  const chainStatus = alert.blockchain_status;
   const sev = getSeverity(alert.confidence);
   const blocked = isBlockAction(alert.action_taken);
 
@@ -1248,12 +1267,7 @@ function AlertDetailModal({ alert, api, onClose, onDeleted, canDelete }) {
     }
   };
 
-  // Mensaje del estado de la firma (mientras el backend la confirma)
-  const pendingLabel = chainStatus === 'unconfirmed'
-    ? 'La firma se envió pero el validador no la confirmó a tiempo. Puede que se haya perdido si el validador se reinició.'
-    : chainStatus === 'error'
-    ? `El backend no pudo registrar la transacción${alert.blockchain_error ? `: ${alert.blockchain_error}` : '.'}`
-    : 'Registrando en la blockchain... el backend está enviando la transacción a Solana.';
+  const audit = alertAuditStatus(alert);
 
   return (
     <Modal onClose={onClose} className="max-w-3xl" label="Detalle del ataque">
@@ -1329,25 +1343,26 @@ function AlertDetailModal({ alert, api, onClose, onDeleted, canDelete }) {
                 >
                   <RefreshCw size={13} className={chain.status === 'loading' ? 'animate-spin' : ''} />
                 </button>
-                <a
-                  href={solanaExplorerUrl(signature)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 px-1.5 py-1 rounded hover:bg-gray-700"
-                >
-                  Explorer <ExternalLink size={11} />
-                </a>
+                {!SAME_ORIGIN && (
+                  <a
+                    href={solanaExplorerUrl(signature)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1 text-[11px] text-blue-400 hover:text-blue-300 px-1.5 py-1 rounded hover:bg-gray-700"
+                  >
+                    Explorer <ExternalLink size={11} />
+                  </a>
+                )}
               </div>
             )}
           </div>
 
           <div className="bg-gray-900/50 border border-gray-700 rounded-lg p-4">
             {!signature ? (
-              <div className={`flex items-start gap-2 text-xs font-mono ${chainStatus === 'error' || chainStatus === 'unconfirmed' ? 'text-orange-400' : 'text-gray-500'}`}>
-                {chainStatus === 'error' || chainStatus === 'unconfirmed'
-                  ? <ShieldAlert size={14} className="shrink-0 mt-0.5" />
-                  : <Loader2 size={14} className="animate-spin text-purple-400 shrink-0 mt-0.5" />}
-                <span>{pendingLabel}</span>
+              <div className={`flex items-start gap-2 text-xs font-mono ${audit.warning ? 'text-orange-400' : 'text-gray-500'}`}>
+                {audit.warning && <ShieldAlert size={14} className="shrink-0 mt-0.5" />}
+                {audit.waiting && <Loader2 size={14} className="animate-spin text-purple-400 shrink-0 mt-0.5" />}
+                <span>{audit.label}</span>
               </div>
             ) : (
               <div className="space-y-3">
@@ -1364,7 +1379,8 @@ function AlertDetailModal({ alert, api, onClose, onDeleted, canDelete }) {
                 )}
                 {chain.status === 'notyet' && (
                   <div className="flex items-center gap-2 text-xs text-gray-500 font-mono">
-                    <Loader2 size={14} className="animate-spin" /> La transacción aún se está sellando en el ledger... {autoTries >= 8 ? '(pulsa recargar para reintentar)' : `(reintento ${autoTries + 1}/8)`}
+                    {autoTries < 8 && <Loader2 size={14} className="animate-spin" />}
+                    {autoTries >= 8 ? 'Transacción no disponible en el ledger. Puedes volver a consultar la firma.' : `Buscando en el ledger (reintento ${autoTries + 1}/8)…`}
                   </div>
                 )}
                 {chain.status === 'error' && (
@@ -2367,23 +2383,27 @@ function ConfigPage(props) {
           <RotateCcw size={13} /> Restablecer posiciones de los nodos
         </button>
 
-        <SectionTitle>Conexión</SectionTitle>
-        <div className="py-2.5">
-          <label htmlFor="backend-url" className="text-sm text-gray-200">URL del backend</label>
-          <div className="flex gap-2 mt-2">
-            <input
-              id="backend-url"
-              type="text"
-              value={urlDraft}
-              onChange={(e) => setUrlDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && applyUrl()}
-              className="flex-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-200 focus:outline-none focus:border-blue-500"
-            />
-            <button onClick={applyUrl} className="text-xs px-3 rounded bg-blue-600 hover:bg-blue-500 text-white">Aplicar</button>
-          </div>
-          {urlError && <p className="text-[11px] text-red-400 mt-1">{urlError}</p>}
-          <p className="text-[10px] text-gray-600 mt-1">Al aplicar se recarga la aplicación.</p>
-        </div>
+        {!SAME_ORIGIN && (
+          <>
+            <SectionTitle>Conexión</SectionTitle>
+            <div className="py-2.5">
+              <label htmlFor="backend-url" className="text-sm text-gray-200">URL del backend</label>
+              <div className="flex gap-2 mt-2">
+                <input
+                  id="backend-url"
+                  type="text"
+                  value={urlDraft}
+                  onChange={(e) => setUrlDraft(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && applyUrl()}
+                  className="flex-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-200 focus:outline-none focus:border-blue-500"
+                />
+                <button onClick={applyUrl} className="text-xs px-3 rounded bg-blue-600 hover:bg-blue-500 text-white">Aplicar</button>
+              </div>
+              {urlError && <p className="text-[11px] text-red-400 mt-1">{urlError}</p>}
+              <p className="text-[10px] text-gray-600 mt-1">Al aplicar se recarga la aplicación.</p>
+            </div>
+          </>
+        )}
 
         <div className="mt-2 pt-3 border-t border-gray-700">
           <button
@@ -2409,7 +2429,8 @@ export function MainApp() {
   const [now, setNow] = useState(Date.now());
   const [switchStatus, setSwitchStatus] = useState(null); // { blocked, updated_at, reason } | null = endpoint aún no disponible
   const [totals, setTotals] = useState(null);             // { total, blocked } | null = endpoint aún no disponible
-  const [health, setHealth] = useState(null);             // { mongodb, solana } | null = endpoint aún no disponible
+  const [health, setHealth] = useState(null);             // null hasta consultar el estado de servicios
+  const hostOperationsAvailable = health?.host_operations ?? !SAME_ORIGIN;
 
   const [settings, setSettings] = useState(loadSettings);
   const [nodePositions, setNodePositions] = useState(loadPositions);
@@ -2878,6 +2899,10 @@ export function MainApp() {
     : null;
 
   const lastBlockchainAlert = alerts.find((a) => a.blockchain_signature);
+  const mongoState = serviceState(health?.mongodb, connected);
+  const solanaState = health?.solana_enabled === false
+    ? 'disabled'
+    : serviceState(health?.solana, connected);
 
   // --- Visibilidad por página ---
 
@@ -3101,24 +3126,29 @@ export function MainApp() {
                     <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Topología de red</h2>
                     <div className="cd-topology-tools flex items-center gap-1">
                       <span className="hidden xl:inline text-[10px] text-gray-600 font-mono mr-2">
-                        {settings.topology.lockNodes ? 'Nodos bloqueados · click abre consola' : 'Click en un host abre su consola · Arrastra para mover'}
+                        {settings.topology.lockNodes ? 'Nodos bloqueados' : 'Arrastra para mover'}
+                        {hostOperationsAvailable && ' · Click en un host abre su consola'}
                       </span>
-                      <button
-                        onClick={() => openTerminal('attacker')}
-                        className={`w-7 h-7 rounded bg-gray-900 border flex items-center justify-center hover:text-gray-200 hover:border-gray-500 ${terminalOpen ? 'border-green-600 text-green-400' : 'border-gray-700 text-gray-400'}`}
-                        aria-label="Abrir consola SDN"
-                        title="Abrir consola SDN del atacante"
-                      >
-                        <Terminal size={13} />
-                      </button>
-                      <button
-                        onClick={() => setCleanOpen(true)}
-                        className="w-7 h-7 rounded bg-gray-900 border border-gray-700 flex items-center justify-center text-gray-400 hover:text-gray-200 hover:border-gray-500"
-                        aria-label="Limpiar switch (clean-switch)"
-                        title="Limpiar switch: borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
-                      >
-                        <Eraser size={13} />
-                      </button>
+                      {hostOperationsAvailable && (
+                        <>
+                          <button
+                            onClick={() => openTerminal('attacker')}
+                            className={`w-7 h-7 rounded bg-gray-900 border flex items-center justify-center hover:text-gray-200 hover:border-gray-500 ${terminalOpen ? 'border-green-600 text-green-400' : 'border-gray-700 text-gray-400'}`}
+                            aria-label="Abrir consola SDN"
+                            title="Abrir consola SDN del atacante"
+                          >
+                            <Terminal size={13} />
+                          </button>
+                          <button
+                            onClick={() => setCleanOpen(true)}
+                            className="w-7 h-7 rounded bg-gray-900 border border-gray-700 flex items-center justify-center text-gray-400 hover:text-gray-200 hover:border-gray-500"
+                            aria-label="Limpiar switch (clean-switch)"
+                            title="Limpiar switch: borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
+                          >
+                            <Eraser size={13} />
+                          </button>
+                        </>
+                      )}
                       <button
                         onClick={() => setSettings((p) => ({ ...p, topology: { ...p.topology, lockNodes: !p.topology.lockNodes } }))}
                         className={`w-7 h-7 rounded bg-gray-900 border flex items-center justify-center hover:text-gray-200 hover:border-gray-500 ${settings.topology.lockNodes ? 'border-blue-600 text-blue-400' : 'border-gray-700 text-gray-400'}`}
@@ -3163,8 +3193,8 @@ export function MainApp() {
                         onMoveNode={moveNode}
                         locked={settings.topology.lockNodes}
                         isLight={isLight}
-                        onHostClick={openTerminal}
-                        onSwitchClick={() => setCleanOpen(true)}
+                        onHostClick={hostOperationsAvailable ? openTerminal : undefined}
+                        onSwitchClick={hostOperationsAvailable ? () => setCleanOpen(true) : undefined}
                       />
                     </div>
                     {!connected && (
@@ -3345,14 +3375,14 @@ export function MainApp() {
                 <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Estado de Servicios</h2>
                 <div className="flex-1 flex flex-col items-center justify-center gap-4 py-3 min-h-0">
                   <HealthRing
-                    states={[serviceState(health?.mongodb, connected), serviceState(health?.solana, connected)]}
+                    states={[mongoState, solanaState]}
                     isLight={isLight}
                   />
                   <div className="w-full space-y-3">
                     {[
-                      { label: 'MongoDB', sub: 'Alertas y estado', Icon: Database, tile: 'bg-blue-900/30 border-blue-700 text-blue-400', ok: health?.mongodb },
-                      { label: 'Solana', sub: 'Auditoría blockchain', Icon: Server, tile: 'bg-purple-900/30 border-purple-700 text-purple-400', ok: health?.solana },
-                    ].map(({ label, sub, Icon, tile, ok }) => (
+                      { label: 'MongoDB', sub: 'Alertas y estado', Icon: Database, tile: 'bg-blue-900/30 border-blue-700 text-blue-400', state: mongoState },
+                      { label: 'Solana', sub: 'Auditoría blockchain', Icon: Server, tile: 'bg-purple-900/30 border-purple-700 text-purple-400', state: solanaState },
+                    ].map(({ label, sub, Icon, tile, state }) => (
                       <div key={label} className="flex items-center gap-3">
                         <span className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 ${tile}`}>
                           <Icon size={20} />
@@ -3361,14 +3391,14 @@ export function MainApp() {
                           <span className="block text-sm font-semibold text-gray-200">{label}</span>
                           <span className="block text-[10px] text-gray-500">{sub}</span>
                         </span>
-                        <ServicePill state={serviceState(ok, connected)} />
+                        <ServicePill state={state} />
                       </div>
                     ))}
                   </div>
                 </div>
-                {health && !health.solana && (
+                {solanaState === 'off' && (
                   <p className="text-[10px] text-orange-400 mt-3 leading-snug">
-                    Solana no responde en localhost:8899. Los ataques no se registrarán en la blockchain hasta que el validador esté activo.
+                    El validador de Solana no responde. La auditoría en blockchain requiere que el validador esté activo.
                   </p>
                 )}
               </div>
@@ -3376,14 +3406,14 @@ export function MainApp() {
             <div className="flex flex-col gap-4 min-h-0">
               {w.blockchain && (
                 <div className="cd-card bg-gray-800 p-4 rounded-lg border border-gray-700 shadow-lg flex flex-col">
-                  <h2 className="text-sm font-semibold text-gray-400 mb-2 uppercase tracking-wider">Último Hash Blockchain (Solana)</h2>
+                  <h2 className="text-sm font-semibold text-gray-400 mb-2 uppercase tracking-wider">Última firma en Solana</h2>
                   <div className="flex-1 flex flex-col justify-center min-h-0">
                   {lastBlockchainAlert ? (
                     <p className="text-xs text-yellow-400 font-mono break-all bg-gray-900 p-2 rounded border border-gray-700">
                       {lastBlockchainAlert.blockchain_signature}
                     </p>
                   ) : (
-                    <p className="text-xs text-gray-500 font-mono">Esperando confirmación de transacción inmutable en bloque...</p>
+                    <p className="text-xs text-gray-500 font-mono">Sin firmas de Solana para mostrar.</p>
                   )}
                   </div>
                 </div>
@@ -3402,16 +3432,20 @@ export function MainApp() {
                       </span>
                     )}
                   </div>
-                  <button
-                    onClick={() => setCleanOpen(true)}
-                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white"
-                    title="Borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
-                  >
-                    <Eraser size={13} /> Limpiar switch
-                  </button>
+                  {hostOperationsAvailable && (
+                    <button
+                      onClick={() => setCleanOpen(true)}
+                      className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white"
+                      title="Borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
+                    >
+                      <Eraser size={13} /> Limpiar switch
+                    </button>
+                  )}
                 </div>
                 <p className="text-[10px] text-gray-600 mt-2 leading-snug">
-                  Detiene Ryu, borra los flujos de SDN_Net (incluidas las reglas DROP) y lo reinicia en monitoreo. También desde el nodo OVS de la topología.
+                  {hostOperationsAvailable
+                    ? 'Detiene Ryu, borra los flujos de SDN_Net y lo reinicia en monitoreo.'
+                    : 'La administración del switch se realiza en el anfitrión.'}
                 </p>
               </div>
             </div>
@@ -3478,7 +3512,7 @@ export function MainApp() {
       )}
 
       {/* Miniconsola SDN: click en cualquier host de la topología */}
-      {terminalOpen && (
+      {hostOperationsAvailable && terminalOpen && (
         <HostTerminal
           initialHost={terminalHost}
           backendUrl={backendBase}
@@ -3487,7 +3521,7 @@ export function MainApp() {
       )}
 
       {/* Limpieza del switch: click en el OVS o botón Eraser de la topología */}
-      {cleanOpen && (
+      {hostOperationsAvailable && cleanOpen && (
         <CleanSwitchModal
           api={api}
           onClose={() => setCleanOpen(false)}
@@ -3515,13 +3549,7 @@ function Gate({ backendUrl, onBackendUrl }) {
 }
 
 export default function App() {
-  const [backendUrl, setBackendUrl] = useState(() => {
-    try {
-      return loadSettings().backendUrl;
-    } catch {
-      return 'http://localhost:8001';
-    }
-  });
+  const [backendUrl, setBackendUrl] = useState(() => loadSettings().backendUrl);
 
   // Cambiar de backend implica recargar para revalidar la sesión allí.
   const applyBackendUrl = useCallback((v) => {
@@ -3538,7 +3566,7 @@ export default function App() {
 
   return (
     <AuthProvider backendUrl={backendUrl}>
-      <Gate backendUrl={backendUrl} onBackendUrl={applyBackendUrl} />
+      <Gate backendUrl={backendUrl} onBackendUrl={SAME_ORIGIN ? undefined : applyBackendUrl} />
     </AuthProvider>
   );
 }

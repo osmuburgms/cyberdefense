@@ -1,0 +1,147 @@
+name: cyberdefense
+
+services:
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: cyberdefense_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${IPS_MONGO_ROOT_PASSWORD:?Inicializa las credenciales con ips_manager.sh}
+      IPS_MONGO_PASSWORD: ${IPS_MONGO_PASSWORD:?Inicializa las credenciales con ips_manager.sh}
+    volumes:
+      - mongo_data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/10-cyberdefense.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--nodb", "--quiet", "--eval", "const uri = 'mongodb://cyberdefense:' + encodeURIComponent(process.env.IPS_MONGO_PASSWORD) + '@127.0.0.1:27017/cyberdefense'; if (new Mongo(uri).getDB('cyberdefense').runCommand({ ping: 1 }).ok !== 1) quit(1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+    networks: [data]
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    user: "${IPS_UID:-1000}:${IPS_GID:-1000}"
+    environment:
+      MONGO_URL: mongodb://cyberdefense:${IPS_MONGO_PASSWORD}@mongodb:27017/cyberdefense
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
+      IPS_JWT_SECRET: ${IPS_JWT_SECRET:?Inicializa las credenciales con ips_manager.sh}
+      SOLANA_ENABLED: ${SOLANA_ENABLED:-false}
+      SOLANA_URL: http://solana:8899
+      SOLANA_KEYPAIR_FILE: /run/cyberdefense/signer/id.json
+    env_file:
+      - path: ../backend/.env
+        required: false
+    volumes:
+      - type: bind
+        source: ${IPS_RUNTIME_DIR:-./.runtime}/signer
+        target: /run/cyberdefense/signer
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${IPS_BACKEND_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/ready', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      solana:
+        condition: service_healthy
+        required: false
+    networks: [web, data, audit]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    ports:
+      - "${IPS_DASHBOARD_LISTEN:-127.0.0.1}:${IPS_DASHBOARD_PORT:-5173}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 4
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [web]
+
+  ryu:
+    build: ../controller
+    restart: unless-stopped
+    environment:
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
+    ports:
+      - "127.0.0.1:6653:6653"
+      - "127.0.0.1:${IPS_RYU_API_PORT:-8080}:8080"
+    networks: [control]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  detector:
+    build: ../ai
+    profiles: [sensor]
+    init: true
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
+      IPS_BACKEND_API_URL: http://127.0.0.1:${IPS_BACKEND_PORT:-8001}/api/alerts
+      IPS_RYU_API_URL: http://127.0.0.1:${IPS_RYU_API_PORT:-8080}/ips/block
+      IPS_INTERFACES: ${IPS_INTERFACES:-attacker-e1,attacker-e2,attacker-e3}
+      IPS_MITIGATION_ENABLED: ${IPS_MITIGATION_ENABLED:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+      ryu:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+
+  solana:
+    build: ./solana
+    image: ${IPS_SOLANA_IMAGE:-cyberdefense-solana:3.1.10}
+    profiles: [audit]
+    restart: unless-stopped
+    environment:
+      SOLANA_LEDGER_SHREDS: ${SOLANA_LEDGER_SHREDS:-100000000}
+    ulimits:
+      nofile:
+        soft: 1000000
+        hard: 1000000
+    volumes:
+      - solana_ledger:/var/lib/solana/ledger
+      - type: bind
+        source: ${IPS_RUNTIME_DIR:-./.runtime}/signer-address
+        target: /run/cyberdefense/signer-address
+        read_only: true
+        bind:
+          create_host_path: false
+    # El validador usa un UID fijo para escribir en su volumen. El gestor
+    # prepara un archivo separado con la dirección pública del firmante.
+    networks: [audit]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./solana/seccomp-io-uring.json
+
+volumes:
+  mongo_data:
+  solana_ledger:
+
+networks:
+  web:
+  control:
+  data:
+    internal: true
+  audit:
+    internal: true

@@ -114,14 +114,16 @@ export default function Login({ backendUrl, onBackendUrl }) {
               {busy ? 'Verificando…' : 'Entrar'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowUrl((v) => !v)}
-              className="cd-login-backend-toggle w-full flex items-center justify-center gap-1.5 text-[11px] text-gray-500 hover:text-gray-300"
-            >
-              <Server size={11} /> {showUrl ? 'Ocultar conexión' : 'Cambiar backend'}
-            </button>
-            {showUrl && (
+            {onBackendUrl && (
+              <button
+                type="button"
+                onClick={() => setShowUrl((v) => !v)}
+                className="cd-login-backend-toggle w-full flex items-center justify-center gap-1.5 text-[11px] text-gray-500 hover:text-gray-300"
+              >
+                <Server size={11} /> {showUrl ? 'Ocultar conexión' : 'Cambiar backend'}
+              </button>
+            )}
+            {onBackendUrl && showUrl && (
               <div className="flex gap-2">
                 <input
                   value={urlDraft}

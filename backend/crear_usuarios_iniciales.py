@@ -20,11 +20,11 @@ from datetime import datetime, timezone
 try:
     import bcrypt
     from motor.motor_asyncio import AsyncIOMotorClient
+    from settings import MONGO_URL
 except ImportError as e:
     print(f"Falta dependencia: {e} (activa el venv del backend)")
     sys.exit(1)
 
-MONGO_URL = "mongodb://127.0.0.1:27017/?directConnection=true"
 CUENTAS = [
     ("osmuburg", "operator"),
     ("nfazu", "operator"),
@@ -50,8 +50,8 @@ async def main() -> int:
         client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=5000)
         await client.admin.command("ping")
     except Exception as e:
-        print(f"No hay conexión con MongoDB en 127.0.0.1:27017 ({e}).")
-        print("Levanta MongoDB primero: sudo docker start mongodb-cyberdefense")
+        print(f"No hay conexión con MongoDB ({type(e).__name__}).")
+        print("Comprueba la disponibilidad de MongoDB y la configuración MONGO_URL.")
         return 1
 
     users = client.cyberdefense.users

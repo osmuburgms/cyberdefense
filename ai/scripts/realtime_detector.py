@@ -50,13 +50,13 @@ import requests
 import lightgbm as lgb
 import os
 import ipaddress
-from scapy.all import sniff, IP, TCP, UDP, ICMP, ARP
+from scapy.all import sniff, get_if_list, IP, TCP, UDP, ICMP, ARP
 import warnings
 from pathlib import Path
 
 warnings.filterwarnings('ignore')
 
-print("Cargando Motor de IA Híbrido con Mitigación Activa (IPS) y Conexión Backend...")
+print("Cargando motor de detección y conexión con el backend...")
 
 AI_DIR = Path(__file__).resolve().parent.parent
 MODEL_FILE = Path(os.environ.get("IPS_MODEL", AI_DIR / 'models' / 'lightgbm_ram_optimizado.txt'))
@@ -92,8 +92,13 @@ BULK_MIN_PKTS = 4                # racha mínima para contar un bulk
 
 flujos = {}
 tabla_arp = {}
-RYU_API_URL = "http://localhost:8080/ips/block"
-BACKEND_API_URL = "http://localhost:8001/api/alerts"
+RYU_API_URL = os.environ.get("IPS_RYU_API_URL", "http://localhost:8080/ips/block")
+BACKEND_API_URL = os.environ.get("IPS_BACKEND_API_URL", "http://localhost:8001/api/alerts")
+IN_CONTAINER = os.environ.get("IPS_DEPLOYMENT") == "container"
+mitigation_setting = os.environ.get("IPS_MITIGATION_ENABLED", "false" if IN_CONTAINER else "true").lower()
+if mitigation_setting not in {"true", "false", "1", "0"}:
+    raise ValueError("IPS_MITIGATION_ENABLED debe ser true o false.")
+MITIGATION_ENABLED = mitigation_setting in {"true", "1"}
 
 
 def _engine_key():
@@ -120,6 +125,8 @@ def _engine_key():
 
 
 ENGINE_KEY = _engine_key()
+if IN_CONTAINER and not ENGINE_KEY:
+    raise RuntimeError("Configura IPS_API_KEY antes de iniciar el detector.")
 
 # --- Topología real de la SDN levantada por VNX (datacenter_sdn.xml) ---
 ATTACKER_IPS = {"192.168.1.50", "192.168.20.50", "192.168.30.50"}
@@ -135,7 +142,12 @@ INTERFAZ_A_IP_ATACANTE = {
     "attacker-e2": "192.168.20.50",
     "attacker-e3": "192.168.30.50",
 }
-INTERFACES_MONITOREADAS = tuple(INTERFAZ_A_IP_ATACANTE)
+configured_interfaces = os.environ.get("IPS_INTERFACES", ",".join(INTERFAZ_A_IP_ATACANTE))
+INTERFACES_MONITOREADAS = tuple(dict.fromkeys(name.strip() for name in configured_interfaces.split(",") if name.strip()))
+if not INTERFACES_MONITOREADAS:
+    raise ValueError("IPS_INTERFACES debe indicar al menos una interfaz de captura.")
+if MITIGATION_ENABLED and not set(INTERFACES_MONITOREADAS) <= INTERFAZ_A_IP_ATACANTE.keys():
+    raise ValueError("La mitigación requiere interfaces con atribución configurada en la topología VNX.")
 
 _columnas_avisadas = set()
 
@@ -155,14 +167,20 @@ def orientar(ip_a, puerto_a, ip_b, puerto_b):
 
 def notificar_ryu_bloqueo(ip_atacante):
     try:
-        response = requests.post(RYU_API_URL, json={"ip": ip_atacante}, timeout=1)
-        if response.status_code == 200:
-            print(f"🛡️ [IPS] Mitigación exitosa: Controlador notificado para bloquear a {ip_atacante}")
-    except requests.exceptions.RequestException as e:
-        print(f"⚠️ [IPS] Error al notificar al controlador Ryu (¿Está encendido?): {e}")
+        headers = {"X-API-Key": ENGINE_KEY} if ENGINE_KEY else {}
+        response = requests.post(RYU_API_URL, json={"ip": ip_atacante}, headers=headers, timeout=1)
+        response.raise_for_status()
+    except requests.exceptions.RequestException as error:
+        print(f"⚠️ [IPS] No se aceptó la solicitud de mitigación: {error}")
+        return "MITIGATION_FAILED"
+    print(f"🛡️ [IPS] Mitigación solicitada al controlador para {ip_atacante}")
+    return "MITIGATION_REQUESTED"
 
 
 def notificar_backend(clase, confianza, atacante, victima, puerto):
+    action = "DETECTED"
+    if MITIGATION_ENABLED and atacante != "N/A":
+        action = notificar_ryu_bloqueo(atacante)
     try:
         payload = {
             "attack_type": clase,
@@ -170,10 +188,11 @@ def notificar_backend(clase, confianza, atacante, victima, puerto):
             "attacker_ip": atacante,
             "victim_ip": victima,
             "victim_port": int(puerto),
-            "action_taken": "DROP"
+            "action_taken": action,
         }
         headers = {"X-API-Key": ENGINE_KEY} if ENGINE_KEY else {}
-        requests.post(BACKEND_API_URL, json=payload, headers=headers, timeout=2)
+        response = requests.post(BACKEND_API_URL, json=payload, headers=headers, timeout=2)
+        response.raise_for_status()
     except requests.exceptions.RequestException as e:
         print(f"⚠️ [BACKEND] Error al conectar con la API central: {e}")
 
@@ -529,7 +548,6 @@ def decidir_volumetrico(f):
 def alertar_flujo(f, clase, confianza):
     atacante, victima, puerto = orientar(f['src_ip'], f['src_port'], f['dst_ip'], f['dst_port'])
     print(f"🚨 [ATAQUE CONFIRMADO] {clase} ({confianza:.1f}%) | Atacante: {atacante} -> {victima}:{puerto}")
-    notificar_ryu_bloqueo(atacante)
     notificar_backend(clase, confianza, atacante, victima, puerto)
     f['alertado'] = True
 
@@ -540,11 +558,7 @@ def procesar_paquete(pkt):
         if ip in tabla_arp and tabla_arp[ip] != mac:
             print(f"🚨 [ALERTA CRÍTICA L2] ¡ARP Spoofing! IP {ip} cambió de MAC")
             atacante = INTERFAZ_A_IP_ATACANTE.get(getattr(pkt, "sniffed_on", ""))
-            if atacante:
-                notificar_ryu_bloqueo(atacante)
-                notificar_backend("ARP_Spoofing", 99.9, atacante, ip, 0)
-            else:
-                notificar_backend("ARP_Spoofing", 99.9, "N/A", ip, 0)
+            notificar_backend("ARP_Spoofing", 99.9, atacante or "N/A", ip, 0)
         else:
             tabla_arp[ip] = mac
         return
@@ -565,7 +579,6 @@ def procesar_paquete(pkt):
     if not any(ip_origen in red for red in REDES_AUTORIZADAS):
         print(f"🚨 [ALERTA CRÍTICA L3] ¡IP Spoofing detectado! IP externa/falsa: {ip_src}")
         atacante = INTERFAZ_A_IP_ATACANTE.get(getattr(pkt, "sniffed_on", ""), ip_src)
-        notificar_ryu_bloqueo(atacante)
         notificar_backend("IP_Spoofing", 99.9, atacante, ip_dst, 0)
         return
 
@@ -623,5 +636,22 @@ def procesar_paquete(pkt):
 
 
 if __name__ == "__main__":
-    print("🛡️ IPS SDN Activo Iniciado... Monitoreando, bloqueando y registrando.")
-    sniff(iface=list(INTERFACES_MONITOREADAS), prn=procesar_paquete, store=False)
+    missing = set(INTERFACES_MONITOREADAS).difference(get_if_list())
+    if missing:
+        raise SystemExit(f"Interfaces de captura inexistentes: {', '.join(sorted(missing))}")
+
+    ready = Path("/tmp/cyberdefense-detector-ready")
+
+    def signal_ready():
+        if IN_CONTAINER:
+            ready.touch()
+        mode = "mitigación habilitada" if MITIGATION_ENABLED else "solo observación"
+        print(f"🛡️ IPS SDN Activo Iniciado ({mode}) - {', '.join(INTERFACES_MONITOREADAS)}")
+
+    if IN_CONTAINER:
+        ready.unlink(missing_ok=True)
+    try:
+        sniff(iface=list(INTERFACES_MONITOREADAS), prn=procesar_paquete, store=False, started_callback=signal_ready)
+    finally:
+        if IN_CONTAINER:
+            ready.unlink(missing_ok=True)

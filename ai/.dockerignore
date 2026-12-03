@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!scripts/
+!scripts/realtime_detector.py
+!models/
+!models/lightgbm_ram_optimizado.txt
+!models/label_encoder_ram_optimizado.pkl

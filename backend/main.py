@@ -11,7 +11,7 @@ from solders.pubkey import Pubkey
 from solders.signature import Signature
 from solders.instruction import Instruction
 from solana.transaction import Transaction
-from solana.rpc.commitment import Confirmed, Finalized
+from solana.rpc.commitment import Confirmed
 from solana.rpc.types import TxOpts
 import asyncio
 import bcrypt
@@ -29,10 +29,8 @@ import struct
 import termios
 import uuid
 from datetime import datetime, timezone, timedelta
-from dotenv import load_dotenv
 
-BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(BACKEND_DIR, ".env"))
+from settings import BACKEND_DIR, MONGO_URL, env_or_file
 
 from notifications import (  # noqa: E402
     build_security_email,
@@ -43,18 +41,24 @@ from notifications import (  # noqa: E402
 )
 
 app = FastAPI(title="IPS Security Backend")
+CONTAINER_DEPLOYMENT = os.environ.get("IPS_DEPLOYMENT") == "container"
+HOST_OPERATIONS_ENABLED = not CONTAINER_DEPLOYMENT
+HOST_OPERATIONS_UNAVAILABLE = "Las operaciones OVS/LXC se administran en el anfitrión."
 
 # --- 2. CONFIGURACIÓN DE CORS ---
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Permite conexiones desde cualquier origen (ideal para desarrollo local)
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cors_origins = [
+    origin.strip() for origin in os.environ.get("IPS_CORS_ORIGINS", "").split(",") if origin.strip()
+]
+if cors_origins or not CONTAINER_DEPLOYMENT:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins or ["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # --- CONFIGURACIÓN MONGODB ---
-MONGO_URL = "mongodb://127.0.0.1:27017/?directConnection=true"
 mongo_client = AsyncIOMotorClient(MONGO_URL)
 db = mongo_client.cyberdefense
 alerts_collection = db.alerts
@@ -64,13 +68,25 @@ config_collection = db.system_config  # Parámetros globales que verán todos (l
 email_dedup_collection = db.email_notification_dedup
 
 # --- CONFIGURACIÓN SOLANA ---
-SOLANA_URL = "http://localhost:8899"
-solana_client = AsyncClient(SOLANA_URL)
+SOLANA_URL = os.environ.get("SOLANA_URL", "http://localhost:8899")
+solana_setting = os.environ.get("SOLANA_ENABLED", "true").strip().lower()
+if solana_setting not in {"true", "false", "1", "0"}:
+    raise RuntimeError("SOLANA_ENABLED debe ser true o false.")
+SOLANA_ENABLED = solana_setting in {"true", "1"}
 MEMO_PROGRAM_ID = Pubkey.from_string("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr")
 
-with open(os.path.expanduser("~/.config/solana/id.json")) as f:
-    secret = json.load(f)
-payer = Keypair.from_bytes(bytes(secret))
+solana_client = None
+payer = None
+if SOLANA_ENABLED:
+    keypair_path = os.path.expanduser(
+        os.environ.get("SOLANA_KEYPAIR_FILE", "~/.config/solana/id.json")
+    )
+    try:
+        with open(keypair_path, encoding="utf-8") as keypair_file:
+            payer = Keypair.from_bytes(bytes(json.load(keypair_file)))
+    except (OSError, TypeError, ValueError) as error:
+        raise RuntimeError("Solana requiere una clave válida en SOLANA_KEYPAIR_FILE.") from error
+    solana_client = AsyncClient(SOLANA_URL)
 
 # ---------------------------------------------------------------------------
 # AUTENTICACIÓN Y ROLES (login del dashboard)
@@ -87,9 +103,11 @@ JWT_EXP_HOURS = 12
 
 
 def _load_jwt_secret() -> str:
-    env = (os.environ.get("IPS_JWT_SECRET") or "").strip()
+    env = env_or_file("IPS_JWT_SECRET")
     if env:
         return env
+    if CONTAINER_DEPLOYMENT:
+        raise RuntimeError("Define IPS_JWT_SECRET o IPS_JWT_SECRET_FILE para el contenedor.")
     path = os.path.join(BACKEND_DIR, ".jwt_secret")
     try:
         with open(path) as fh:
@@ -114,9 +132,11 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def _load_engine_key() -> str:
-    env = (os.environ.get("IPS_API_KEY") or "").strip()
+    env = env_or_file("IPS_API_KEY")
     if env:
         return env
+    if CONTAINER_DEPLOYMENT:
+        raise RuntimeError("Define IPS_API_KEY o IPS_API_KEY_FILE para el contenedor.")
     try:
         with open(os.path.expanduser("~/cyberdefense/.engine_key")) as fh:
             return fh.read().strip()
@@ -877,11 +897,8 @@ async def _confirmar_firma(signature, intentos: int = 40, espera: float = 0.75) 
                     print(f"⚠️ [BLOCKCHAIN] La transacción {signature} falló en el ledger: {info.err}")
                     return False
                 status = getattr(info, "confirmation_status", None)
-                status = str(status).lower() if status is not None else ""
-                if "finalized" in status or "confirmed" in status or "processed" in status:
-                    return True
-                # Algunas versiones no rellenan confirmation_status pero sí slot
-                if getattr(info, "slot", None):
+                status = str(status).lower().rsplit(".", 1)[-1] if status is not None else ""
+                if status in {"confirmed", "finalized"}:
                     return True
         except Exception as e:
             if intento == 0:
@@ -936,7 +953,7 @@ async def registrar_en_solana(alert_data: dict):
             except Exception as e:
                 ultimo_error = e
                 nombre = type(e).__name__
-                print(f"⚠️ [BLOCKCHAIN] Intento {intento}/5 falló ({nombre}). ¿Está el validador en localhost:8899? Reintentando...")
+                print(f"⚠️ [BLOCKCHAIN] Intento {intento}/5 falló ({nombre}). Reintentando...")
                 await asyncio.sleep(intento)  # 1s, 2s, 3s, 4s
 
         if signature is None:
@@ -969,7 +986,7 @@ async def registrar_en_solana(alert_data: dict):
         nombre = type(e).__name__
         detalle = str(e) or nombre
         if "SolanaRpcException" in nombre or "Connect" in nombre or "refused" in detalle.lower():
-            detalle = "No hay conexión con el validador de Solana en localhost:8899. Comprueba que solana-test-validator esté corriendo (tail -40 ~/cyberdefense/logs/solana.log)."
+            detalle = "No hay conexión con el validador de Solana. Comprueba SOLANA_URL y el estado del validador."
         print(f"❌ [BLOCKCHAIN] Error al registrar en Solana: {detalle}")
         traceback.print_exc()
         if signature is None and alert_data.get("_id") is not None:
@@ -983,6 +1000,7 @@ async def receive_alert(alert: AlertModel, background_tasks: BackgroundTasks, _a
     alert_dict = alert.model_dump()
     alert_dict["timestamp"] = datetime.now(timezone.utc).isoformat()
     alert_dict["email_notification"] = {"status": "queued"}
+    alert_dict["blockchain_status"] = "queued" if SOLANA_ENABLED else "disabled"
     
     result = await alerts_collection.insert_one(alert_dict)
     alert_dict["_id"] = result.inserted_id
@@ -996,7 +1014,8 @@ async def receive_alert(alert: AlertModel, background_tasks: BackgroundTasks, _a
         )
 
     background_tasks.add_task(_send_alert_email, result.inserted_id, alert_dict)
-    background_tasks.add_task(registrar_en_solana, alert_dict)
+    if SOLANA_ENABLED:
+        background_tasks.add_task(registrar_en_solana, alert_dict)
 
     return {"status": "success", "message": "Alert received and processing"}
 
@@ -1066,30 +1085,50 @@ async def delete_alert(alert_id: str, _admin: dict = Depends(require_admin)):
         raise HTTPException(status_code=404, detail="Registro no encontrado")
     return {"status": "ok", "deleted": 1}
 
+async def _mongodb_ready() -> bool:
+    try:
+        await asyncio.wait_for(mongo_client.admin.command("ping"), timeout=2)
+        return True
+    except Exception:
+        return False
+
+
+@app.get("/health/live", include_in_schema=False)
+async def health_live():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready", include_in_schema=False)
+async def health_ready():
+    if not await _mongodb_ready():
+        raise HTTPException(status_code=503, detail="MongoDB no está disponible")
+    return {"status": "ready"}
+
+
 @app.get("/api/health")
 async def health(_user: dict = Depends(get_current_user)):
-    """Estado real de los servicios para el panel del dashboard."""
-    mongo_ok = False
-    try:
-        await mongo_client.admin.command("ping")
-        mongo_ok = True
-    except Exception:
-        mongo_ok = False
-
+    """Estado de los servicios para el panel del dashboard."""
+    mongo_ok = await _mongodb_ready()
     solana_ok = False
-    try:
-        await solana_client.get_version()
-        solana_ok = True
-    except Exception:
-        solana_ok = False
+    if solana_client is not None:
+        try:
+            await asyncio.wait_for(solana_client.get_version(), timeout=2)
+            solana_ok = True
+        except Exception:
+            pass
 
-    return {"mongodb": mongo_ok, "solana": solana_ok}
+    return {
+        "mongodb": mongo_ok,
+        "solana": solana_ok,
+        "solana_enabled": SOLANA_ENABLED,
+        "host_operations": HOST_OPERATIONS_ENABLED,
+    }
 
 @app.get("/api/blockchain/diag")
 async def blockchain_diag(_user: dict = Depends(get_current_user)):
-    """Diagnóstico de Solana: envía una transacción de prueba y devuelve el error
-    exacto si falla. Útil para saber por qué no se registran los ataques.
-    Abre http://localhost:8001/api/blockchain/diag en el navegador."""
+    """Envía una transacción de prueba y devuelve el resultado del diagnóstico."""
+    if not SOLANA_ENABLED:
+        raise HTTPException(status_code=503, detail="Auditoría de Solana desactivada")
     import traceback
     resultado = {"payer": str(payer.pubkey())}
     try:
@@ -1105,7 +1144,7 @@ async def blockchain_diag(_user: dict = Depends(get_current_user)):
         bal = await solana_client.get_balance(payer.pubkey())
         resultado["balance_lamports"] = bal.value
         if bal.value == 0:
-            resultado["aviso_balance"] = "El payer no tiene SOL. Ejecuta: solana airdrop 100 -u http://localhost:8899"
+            resultado["aviso_balance"] = "La cuenta firmante no tiene fondos en el validador configurado."
     except Exception as e:
         resultado["balance_error"] = str(e)
 
@@ -1132,6 +1171,8 @@ async def blockchain_diag(_user: dict = Depends(get_current_user)):
 @app.get("/api/blockchain/tx/{signature}")
 async def get_blockchain_tx(signature: str, _user: dict = Depends(get_current_user)):
     """Consulta en Solana la transacción de auditoría asociada a una alerta"""
+    if not SOLANA_ENABLED:
+        raise HTTPException(status_code=503, detail="Auditoría de Solana desactivada")
     try:
         sig = Signature.from_string(signature)
     except Exception:
@@ -1140,11 +1181,11 @@ async def get_blockchain_tx(signature: str, _user: dict = Depends(get_current_us
     try:
         try:
             resp = await solana_client.get_transaction(
-                sig, encoding="json", commitment=Finalized, max_supported_transaction_version=0
+                sig, encoding="json", commitment=Confirmed, max_supported_transaction_version=0
             )
         except TypeError:
             # versiones antiguas de solana-py sin max_supported_transaction_version
-            resp = await solana_client.get_transaction(sig, encoding="json", commitment=Finalized)
+            resp = await solana_client.get_transaction(sig, encoding="json", commitment=Confirmed)
         data = json.loads(resp.to_json()).get("result")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"No se pudo consultar Solana: {e}")
@@ -1158,12 +1199,7 @@ async def get_blockchain_tx(signature: str, _user: dict = Depends(get_current_us
             first = None
         detalle = "Transacción no encontrada en el ledger local."
         if first:
-            detalle += (
-                f" El validador solo conserva transacciones desde el slot {first}; "
-                "las anteriores se pierden al reiniciar solana-test-validator "
-                "(cada './ips_manager.sh start' recrea el ledger). "
-                "Genera un ataque nuevo para ver una transacción deshasheable."
-            )
+            detalle += f" El historial disponible en el validador empieza en el slot {first}."
         raise HTTPException(status_code=404, detail=detalle)
 
     meta = data.get("meta") or {}
@@ -1249,6 +1285,8 @@ async def _run_step(*argv: str, timeout: float = 20.0):
 @app.post("/api/switch/clean")
 async def clean_switch(_user: dict = Depends(get_current_user)):
     """Limpia bloqueos del switch y reinicia el controlador Ryu (clean-switch)."""
+    if not HOST_OPERATIONS_ENABLED:
+        raise HTTPException(status_code=503, detail=HOST_OPERATIONS_UNAVAILABLE)
     steps = []
     home = os.path.expanduser("~")
     ryu_bin = os.path.join(home, "cyberdefense", "controller", "venv", "bin", "ryu-manager")
@@ -1341,6 +1379,8 @@ async def list_hosts(_user: dict = Depends(get_current_user)):
 @app.get("/api/hosts/{host}/ping")
 async def ping_host(host: str, _user: dict = Depends(get_current_user)):
     """Comprueba si el contenedor LXC está corriendo (para el punto verde/rojo)."""
+    if not HOST_OPERATIONS_ENABLED:
+        raise HTTPException(status_code=503, detail=HOST_OPERATIONS_UNAVAILABLE)
     if host not in ALLOWED_HOSTS:
         raise HTTPException(status_code=404, detail=f"Host desconocido: {host}")
     try:
@@ -1371,6 +1411,8 @@ async def exec_in_host(req: ExecRequest, _user: dict = Depends(get_current_user)
     Equivale a: sudo lxc-attach -n <host> -- bash -c "<command>"
     El frontend mantiene `session_id` por pestaña para conservar el cwd.
     """
+    if not HOST_OPERATIONS_ENABLED:
+        raise HTTPException(status_code=503, detail=HOST_OPERATIONS_UNAVAILABLE)
     host = (req.host or "").strip()
     if host not in ALLOWED_HOSTS:
         raise HTTPException(status_code=404, detail=f"Host desconocido: {host}. Usa: {sorted(ALLOWED_HOSTS)}")
@@ -1461,6 +1503,9 @@ def _pty_set_winsize(fd: int, rows: int, cols: int) -> None:
 
 @app.websocket("/ws/terminal/{host}")
 async def ws_terminal(ws: WebSocket, host: str):
+    if not HOST_OPERATIONS_ENABLED:
+        await ws.close(code=1013, reason=HOST_OPERATIONS_UNAVAILABLE)
+        return
     if host not in ALLOWED_HOSTS:
         await ws.close(code=4404)
         return

@@ -1,0 +1,7 @@
+El archivo seccomp-io-uring.json deriva del perfil por defecto de Moby
+profiles en a0fa70805f742f7da15b367770d802ea2a86c68b.
+https://github.com/moby/profiles/blob/a0fa70805f742f7da15b367770d802ea2a86c68b/seccomp/default.json
+
+Se añadieron io_uring_setup, io_uring_enter e io_uring_register para ejecutar
+Agave en el servicio solana. El resto de la política conserva el comportamiento
+del perfil original. La licencia Apache 2.0 se incluye en LICENSE.seccomp.

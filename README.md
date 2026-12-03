@@ -49,99 +49,53 @@ Desarrollado como Proyecto Integrador de la Facultad de Ingeniería en Electrici
 
 ---
 
-## Requisitos
+## Instalación con Docker Compose
 
-| Componente | Versión / nota |
-|-----------|----------------|
-| SO | Ubuntu 24.04 LTS o superior (probado en Ubuntu 26.04) / Linux Mint 22.3 |
-| Python | 3.12+ (probado en 3.14). **Requiere recrear los venvs tras actualizar el SO** |
-| Node.js | 20+ con npm |
-| Docker | Para MongoDB (`mongodb-cyberdefense`) |
-| LXC | 6.x (VNX 2.0b) |
-| Open vSwitch | 3.x |
-| VNX | 2.0b (laboratorio de redes virtuales) |
-| Solana CLI | Agave / solana-test-validator |
-| LaTeX | Opcional: para compilar el reporte (`latex/`) |
-
----
-
-## Instalación
+En un mismo servidor Ubuntu 26.04, Docker ejecuta React/Nginx, FastAPI, MongoDB, Ryu y un validador local de Solana. El detector comparte el espacio de red del anfitrión para leer las interfaces de captura. VNX, LXC, libvirt y Open vSwitch se instalan en Ubuntu.
 
 ```bash
-cd ~
-git clone https://github.com/osmuburgms/cyberdefense.git
-cd cyberdefense
-./install.sh
-```
-
-El script instala todo el entorno. Si prefieres control paso a paso, usa la guía manual incluida:
-
-```bash
-cat "docs/software manual installation guide - cyberdefense.txt"
-```
-
-### Entornos Python (importante)
-
-Cada componente tiene su propio venv. Si actualizaste Python, renombraste tu usuario Linux o moviste la carpeta del proyecto, los venvs antiguos pueden conservar rutas absolutas inválidas (por ejemplo, `No such file or directory` al ejecutar `uvicorn`). El instalador detecta esos entornos, los guarda como respaldo y los recrea con las dependencias declaradas; también reconstruye el entorno especial de Ryu con Python 3.10.
-
----
-
-## Puesta en marcha
-
-**1. Levantar todo el sistema** (Mongo, Solana, red SDN, Ryu, backend e IA):
-
-```bash
+./install.sh --docker
+cp -n docker/.env.example docker/.env
+./ips_manager.sh build
 ./ips_manager.sh start
+./ips_manager.sh create-users
 ```
 
-**2. Crear las cuentas de acceso** (solo la primera vez; el script pide las contraseñas por teclado y solo guarda hashes bcrypt):
+Ejecuta el gestor como tu usuario con acceso a Docker. El gestor pide `sudo` para operar VNX y OVS. El escenario requiere el rootfs indicado en [datacenter_sdn.xml](scenarios/datacenter_sdn.xml). El instalador muestra cómo obtenerlo al final. Si necesitas mantener separada la preparación de la red, `./ips_manager.sh start-core` arranca la aplicación sin VNX y `./ips_manager.sh start-sensor` inicia el detector cuando exista la interfaz de captura configurada.
 
-```bash
-cd backend && ./venv/bin/python crear_usuarios_iniciales.py
-```
+Abre `http://127.0.0.1:5173`. El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes del despliegue están en [docker/.env.example](docker/.env.example). Las credenciales se generan una vez en `docker/.runtime/`, con permisos privados. Guarda ese directorio junto con los respaldos de los volúmenes.
 
-**3. Levantar el frontend** (en otra terminal, queda en primer plano):
-
-```bash
-cd frontend && npm install && npm run dev
-```
-
-Abre `http://localhost:5173` e inicia sesión.
-
-### Comandos de `ips_manager.sh`
+### Operación
 
 | Comando | Función |
-|---------|---------|
-| `./ips_manager.sh start` | Levanta todo el sistema |
-| `./ips_manager.sh stop` | Detiene y destruye las VMs virtuales |
-| `./ips_manager.sh clean-switch` | Borra los bloqueos del switch y reinicia Ryu |
-| `./ips_manager.sh restart-backend` | Reinicia solo el backend |
-| `./ips_manager.sh restart-ia` | Reinicia solo el motor de IA |
-| `./ips_manager.sh logs-backend` | Muestra el log del backend (`Ctrl+C` para salir) |
-| `./ips_manager.sh logs-ia` | Muestra el log del motor IA |
-| `./ips_manager.sh logs-ryu` | Muestra el log de Ryu |
+| --- | --- |
+| `./ips_manager.sh config` | Valida la configuración de Compose sin imprimir sus valores. |
+| `./ips_manager.sh status` | Muestra estado y salud de los servicios. |
+| `./ips_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
+| `./ips_manager.sh stop-sdn` | Detiene el detector y apaga el escenario VNX, conservando sus definiciones. |
+| `./ips_manager.sh clean-switch` | Retira las reglas de mitigación identificadas con la cookie del IPS. |
+| `./ips_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
+| `./ips_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado. |
+
+El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. El detector arranca en modo de observación. En el escenario VNX aislado, `IPS_MITIGATION_ENABLED=true` permite solicitar mitigación a Ryu. El resultado queda registrado como solicitado o fallido según la respuesta del controlador. Para la red física, ajusta la captura y el inventario antes de pasar de observación a mitigación.
+
+### Auditoría local con Solana
+
+El perfil `audit` está activo en la configuración de ejemplo. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
+
+Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED=true` y `COMPOSE_PROFILES=audit` en `docker/.env` y ejecuta `./ips_manager.sh start-core`. Para operar con la auditoría desactivada, usa `SOLANA_ENABLED=false` y retira `audit` de `COMPOSE_PROFILES`.
 
 ### Topología SDN de VNX
 
-`scenarios/datacenter_sdn.xml` levanta un switch Open vSwitch con tres VLAN de acceso:
+`scenarios/datacenter_sdn.xml` define el switch OVS `SDN_Net` y los segmentos virtuales. El gestor conecta el switch al controlador OpenFlow que publica Compose.
 
 | Segmento | VLAN | Subred | Equipos |
-|----------|------|--------|---------|
-| Servidores | 10 | `192.168.1.0/24` | `server1`–`server5` (`.10`–`.14`) |
-| Laboratorio 1 | 20 | `192.168.20.0/24` | `lab1pc1` (`.11`), `lab1pc2` (`.12`) |
-| Laboratorio 2 | 30 | `192.168.30.0/24` | `lab2pc1` (`.11`), `lab2pc2` (`.12`) |
+| --- | --- | --- | --- |
+| Servidores | 10 | `192.168.1.0/24` | `server1`–`server5` |
+| Laboratorio 1 | 20 | `192.168.20.0/24` | `lab1pc1`, `lab1pc2` |
+| Laboratorio 2 | 30 | `192.168.30.0/24` | `lab2pc1`, `lab2pc2` |
 
-El atacante tiene una interfaz en cada VLAN (`192.168.1.50`, `192.168.20.50` y `192.168.30.50`) y una interfaz DHCP externa en `eth4`. El gestor configura su ruta por defecto mediante el gateway NAT de libvirt (`192.168.122.1`) y un `resolv.conf` directo para que pueda instalar las herramientas. Durante `ips_manager.sh start`, los objetivos reciben temporalmente una interfaz `virbr0` en `eth2` para instalar SSH y preparar HTTP; `scripts/configure_target.sh` apaga `eth2` al terminar y conserva activa `eth1`, su puerto SDN. La consola del frontend se conecta a esos mismos contenedores LXC.
-
-Los scripts de aprovisionamiento están en `scripts/`. El arranque configura `attacker` y los nueve objetivos, pero no ejecuta ataques. Desde la consola de `attacker`, las pruebas manuales se lanzan así:
-
-```bash
-/root/lab_attacks.sh arp servers
-/root/lab_attacks.sh dos lab1
-/root/lab_attacks.sh bruteforce all
-```
-
-El helper acepta `servers`, `lab1`, `lab2` o `all` como grupo.
+La topología física necesita un puerto espejo o TAP para entregar tráfico al detector y un switch controlable en la ruta del tráfico que se quiera mitigar. Los nombres de interfaz de `docker/.env.example` corresponden a VNX.
 
 ---
 
@@ -151,15 +105,15 @@ El dashboard requiere autenticación. Las cuentas viven en **MongoDB** (`cyberde
 
 | Rol | Permisos |
 |-----|----------|
-| `operator` | Lectura de todo el sistema, consola de hosts, limpieza del switch, búsqueda y fijación de Amenazas |
-| `admin` | Todo lo anterior **+** gestión de usuarios y roles, parámetros globales, borrado de registros y limpieza de la consola del switch |
+| `operator` | Lectura del sistema, búsqueda y fijación de amenazas. Acceso a la consola y limpieza del switch en ejecución nativa. |
+| `admin` | Permisos de operador, gestión de usuarios y roles, parámetros globales y borrado de registros. |
 
 Roles implementados:
 
-- **JWT HS256** con vigencia de 12 h. Secreto en `backend/.jwt_secret` (se genera solo, permisos `600`) o variable de entorno `IPS_JWT_SECRET`.
-- **Clave de motor (`X-API-Key`)**: la usan el detector de IA y los scripts de `ips_manager.sh` para hablar con el backend sin usuario. Se genera en `~/cyberdefense/.engine_key` o variable `IPS_API_KEY`.
+- **JWT HS256** con vigencia de 12 h. Docker Compose usa el secreto persistente `IPS_JWT_SECRET` que recibe del gestor.
+- **Clave de motor (`X-API-Key`)** que comparte el detector con el backend y Ryu. Docker Compose la recibe del gestor.
 - `POST /api/alerts` y `POST /api/switch-status/clear` aceptan JWT **o** `X-API-Key`.
-- La consola WebSocket (`/ws/terminal/{host}`) recibe el token por query `?token=` porque el navegador no puede mandar cabeceras en un WebSocket.
+- En ejecución nativa, la consola WebSocket (`/ws/terminal/{host}`) recibe el token por query `?token=`.
 - Gestión de usuarios y configuración global protegidas en el backend (`403`), no solo ocultas en la interfaz.
 
 > Cambia la contraseña del administrador en el primer ingreso: *Configuración → Mi cuenta*.
@@ -192,9 +146,11 @@ Desde *Usuarios* se puede enviar una prueba a una cuenta seleccionada. La prueba
 | GET | `/api/hosts`, `/api/hosts/{host}/ping` | JWT |
 | POST | `/api/hosts/exec` | JWT |
 | GET | `/api/switch-status` | JWT |
-| POST | `/api/switch/clean`, `/api/switch-status/clear` | JWT o `X-API-Key` |
+| POST | `/api/switch/clean` | JWT, ejecución nativa |
+| POST | `/api/switch-status/clear` | JWT o `X-API-Key` |
 | GET | `/api/blockchain/diag`, `/api/blockchain/tx/{sig}` | JWT |
-| GET | `/api/health` | público |
+| GET | `/api/health` | JWT |
+| GET | `/health/live`, `/health/ready` | comprobaciones locales de proceso y MongoDB |
 | WS | `/ws/terminal/{host}?token=<JWT>` | JWT |
 
 ---
@@ -255,25 +211,9 @@ Desde VS Code, con la extensión *LaTeX Workshop*: `Ctrl+Alt+B` → **"latexmk (
 
 ---
 
-## Base de datos (MongoDB en Docker)
+## Base de datos en Compose
 
-El backend guarda alertas, usuarios y configuración en MongoDB (`base cyberdefense`, puerto `27017`).
-
-```bash
-# Crear y levantar el contenedor (primera vez, o en una PC nueva)
-sudo docker compose -f docker/docker-compose.yml up -d
-
-# Ver estado y logs
-sudo docker compose -f docker/docker-compose.yml ps
-sudo docker compose -f docker/docker-compose.yml logs -f
-
-# Detener (conserva los datos)
-sudo docker compose -f docker/docker-compose.yml down
-```
-
-`install.sh` usa este mismo compose automáticamente. Los datos persisten en el volumen `mongo_data`, así que el contenedor puede recrearse sin perder la información.
-
-> **Si el contenedor ya existía creado con `docker run`**, Docker le asignó un volumen anónimo con los datos reales y el volumen `mongo_data` quedaría vacío. Antes de borrar ese contenedor, copia los datos (el procedimiento está documentado al inicio de `docker/docker-compose.yml`) o la base arrancará sin usuarios ni alertas.
+`docker/compose.yml` usa MongoDB 8.0, un usuario de aplicación y el volumen `cyberdefense_mongo_data` con el nombre de proyecto predeterminado. Un primer arranque crea una base nueva. La instalación anterior se conserva aparte en `docker/docker-compose.yml`. Para trasladar cuentas y alertas, haz un respaldo lógico de la base anterior, ensaya la restauración en la nueva versión y valida los datos antes del corte. Conserva el volumen antiguo y las credenciales originales hasta comprobar la restauración.
 
 ---
 
@@ -283,12 +223,12 @@ sudo docker compose -f docker/docker-compose.yml down
 cyberdefense/
 ├── ai/                    # Motor de IA: scripts, modelos y datasets
 ├── backend/               # FastAPI: auth, alertas, hosts, configuración
-├── controller/            # Ryu: ryu_ips_controller.py + venv del controlador
+├── controller/            # Ryu y su imagen con el parche WSGI
 ├── frontend/              # Dashboard React (login + páginas por rol)
 ├── latex/                 # Reporte del PI en LaTeX
 ├── scenarios/             # Escenarios de red (datacenter_sdn.xml, datacenter.xml)
 ├── contracts/             # Documentación contractual (carta de compromiso)
-├── docker/                # docker-compose.yml de MongoDB
+├── docker/                # Stack Compose y configuración de servicios
 ├── docs/                  # Guías y manuales (instalación, pasos IPS, VNX host)
 ├── scripts/               # Aprovisionamiento de attacker/objetivos y helper de laboratorio
 ├── ips_manager.sh         # Orquestador del sistema
@@ -301,15 +241,13 @@ cyberdefense/
 
 ## Solución de problemas
 
-| Síntoma | Causa | Solución |
-|---------|-------|----------|
-| `ModuleNotFoundError: No module named 'uvicorn'` (o `pandas`) | Se actualizó el SO y cambió la versión de Python; el venv quedó obsoleto | Recrear los venvs con `requirements.txt` (ver *Instalación*) |
-| `snapshot dir account paths mismatching` | Un enlace del snapshot de Solana conserva el HOME anterior | `ips_manager.sh start` actualiza el enlace si el directorio de cuentas sigue presente; conserva `test-ledger` |
-| `Failed to load config for attacker` / la consola no conecta | LXC 6 eliminó `/usr/share/lxc/config/ubuntu.common.conf` que los rootfs de VNX aún referencian | `ips_manager.sh` crea un puente a `common.conf` automáticamente; si falla, `sudo tee /usr/share/lxc/config/ubuntu.common.conf` con la línea `lxc.include = /usr/share/lxc/config/common.conf` |
-| `sudo: interactive authentication is required` en la consola web | El backend usa `sudo -n`; puede faltar NOPASSWD para el usuario actual o la regla conservar el nombre anterior | En el anfitrión, edita `/etc/sudoers.d/cyberdefense` con `sudo visudo -f`, actualiza el usuario y valida con `sudo visudo -c` |
-| "Sin conexión con el backend" en el login | El backend no está levantado o el MongoDB no corre | `./ips_manager.sh restart-backend` y `sudo docker start mongodb-cyberdefense` |
-| `lxc-info: attacker doesn't exist` | Las VMs fueron destruidas con `stop` | `./ips_manager.sh start` las recrea |
-| El motor IA no registra alertas | Falta la clave compartida o el backend está caído | Verificar `~/cyberdefense/.engine_key` y `./ips_manager.sh logs-ia` |
+| Síntoma | Qué verificar |
+| --- | --- |
+| `Can't locate Readonly.pm` al ejecutar VNX | `./install.sh --docker` instala `libreadonly-perl` y comprueba VNX. |
+| Error de LXC con `ubuntu.common.conf` | El gestor crea la referencia a `common.conf` si el archivo de compatibilidad falta. Si sigue fallando, revisa el rootfs y el error de VNX en Ubuntu. |
+| Dashboard sin API o MongoDB no disponible | Revisa `./ips_manager.sh status` y `./ips_manager.sh logs-backend`. |
+| El detector no está saludable | Comprueba `IPS_INTERFACES` y `./ips_manager.sh logs-ia`. Las interfaces deben existir en Ubuntu antes de iniciar el detector. |
+| OVS no se conecta a Ryu | Verifica que el puerto local `6653` esté libre antes de arrancar y consulta `./ips_manager.sh logs-ryu`. |
 
 ---
 

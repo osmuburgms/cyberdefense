@@ -24,6 +24,8 @@ ai/iaenv/
 .engine_key
 backend/.jwt_secret
 backend/.env
+docker/.env
+docker/.runtime/
 
 # LaTeX (reporte del PI): auxiliares de compilación, se regeneran con `make`
 latex/*.aux
