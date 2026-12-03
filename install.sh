@@ -178,7 +178,7 @@ install_docker_host() {
     fi
 
     echo "Preparación del anfitrión completada."
-    echo "Configura docker/.env a partir de docker/.env.example."
+    echo "Genera la configuración local con ./ips_manager.sh init-config y revisa docker/.env."
     echo "Construye y levanta los servicios con ./ips_manager.sh build y ./ips_manager.sh start."
 }
 

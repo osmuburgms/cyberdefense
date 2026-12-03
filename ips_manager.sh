@@ -11,7 +11,7 @@ MITIGATION_COOKIE="0x4359444546450001/0xffffffffffffffff"
 
 usage() {
     cat <<'TEXT'
-Uso: ./ips_manager.sh {build|config|start|start-core|start-sensor|stop|stop-sdn|status}
+Uso: ./ips_manager.sh {init-config|build|config|start|start-core|start-sensor|stop|stop-sdn|status}
      ./ips_manager.sh {create-users|setup-audit [clave.json]|clean-switch|restart-backend|restart-ia}
      ./ips_manager.sh {logs-backend|logs-ryu|logs-ia}
 TEXT
@@ -24,6 +24,63 @@ fail() {
 
 command_exists() {
     command -v "$1" >/dev/null 2>&1 || fail "Falta '$1'. Revisa ./install.sh --docker."
+}
+
+create_env_file() {
+    local env_file="$1"
+    if [[ -e "$env_file" ]]; then
+        echo "Ya existe $env_file; no se modificó."
+        cat >/dev/null
+        return 0
+    fi
+
+    if ! (
+        umask 077
+        set -o noclobber
+        cat > "$env_file"
+    ); then
+        fail "No se pudo crear $env_file. Comprueba los permisos y vuelve a intentarlo."
+    fi
+    echo "Configuración inicial creada en $env_file."
+}
+
+init_config() {
+    create_env_file "$DOCKER_DIR/.env" <<'ENV'
+# Dashboard local. Para acceso remoto, publicar mediante el proxy de gestión.
+IPS_DASHBOARD_LISTEN=127.0.0.1
+IPS_DASHBOARD_PORT=5173
+IPS_BACKEND_PORT=8001
+IPS_RYU_API_PORT=8080
+
+# Interfaces del escenario VNX y modo inicial de solo observación.
+IPS_INTERFACES=attacker-e1,attacker-e2,attacker-e3
+IPS_MITIGATION_ENABLED=false
+
+# Auditoría local con Solana.
+SOLANA_ENABLED=true
+COMPOSE_PROFILES=audit
+# SOLANA_LEDGER_SHREDS=100000000
+ENV
+
+    create_env_file "$PROJECT_DIR/backend/.env" <<'ENV'
+# Configuración opcional de correo. Completa solo con datos de un relay SMTP autorizado.
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM_EMAIL=
+SMTP_FROM_NAME=CyberDefense AI
+SMTP_USE_SSL=false
+SMTP_STARTTLS=true
+SMTP_TIMEOUT=15
+
+# BAJA, MEDIA, ALTA o CRÍTICA.
+EMAIL_MIN_SEVERITY=BAJA
+EMAIL_DEDUP_SECONDS=60
+EMAIL_SUBJECT_PREFIX=[CyberDefense AI]
+ENV
+
+    echo "Revisa docker/.env antes de iniciar. Completa backend/.env solo si configurarás correo."
 }
 
 initialize_state() {
@@ -58,10 +115,8 @@ initialize_state() {
 }
 
 compose() {
-    local env_file="$DOCKER_DIR/.env.example"
-    if [[ -f "$DOCKER_DIR/.env" ]]; then
-        env_file="$DOCKER_DIR/.env"
-    fi
+    local env_file="$DOCKER_DIR/.env"
+    [[ -f "$env_file" ]] || fail "No existe $env_file. Ejecuta ./ips_manager.sh init-config y revisa la configuración."
     docker compose --project-directory "$DOCKER_DIR" --env-file "$env_file" -f "$DOCKER_DIR/compose.yml" "$@"
 }
 
@@ -211,6 +266,11 @@ PY
 }
 
 case "${1:-}" in
+    init-config)
+        [[ $# -eq 1 ]] || fail "Uso: ./ips_manager.sh init-config"
+        init_config
+        exit
+        ;;
     build|config|start|start-core|start-sensor|stop|stop-sdn|status|create-users|setup-audit|clean-switch|restart-ia|restart-backend|logs-ia|logs-backend|logs-ryu)
         initialize_state
         ;;

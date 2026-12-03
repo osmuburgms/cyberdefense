@@ -66,17 +66,10 @@ Instala los requisitos del anfitrión y prepara la configuración local:
 
 ```bash
 ./install.sh --docker
-cp -n docker/.env.example docker/.env
+./ips_manager.sh init-config
 ```
 
-Revisa `docker/.env` y confirma que la auditoría local esté habilitada:
-
-```dotenv
-SOLANA_ENABLED=true
-COMPOSE_PROFILES=audit
-```
-
-`cp -n` no reemplaza un archivo `docker/.env` que ya existe. Si ya existe, edita solo los valores que necesites y conserva los secretos y rutas locales. No compartas ni subas `docker/.env` o `docker/.runtime/`.
+`init-config` crea `docker/.env` y `backend/.env` con valores iniciales editables y no sobrescribe archivos existentes. Abre `docker/.env` con tu editor preferido y revisa las interfaces de captura, puertos, modo de mitigación y opciones de auditoría antes de arrancar. La auditoría local con Solana queda habilitada por defecto. `backend/.env` contiene campos SMTP vacíos; complétalos solo si tienes un relay autorizado. Ambos archivos están excluidos de Git; no los compartas ni subas tampoco `docker/.runtime/`.
 
 El arranque completo construye las imágenes que hagan falta, levanta la aplicación y el validador Solana, e inicia el escenario VNX y el detector:
 
@@ -116,7 +109,7 @@ Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detect
 
 Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, MongoDB y Solana deben aparecer como conectados. Para comprobar una alerta, abre un evento y revisa que su registro de Solana tenga firma y estado confirmado. Una alerta sintética valida el recorrido de API, MongoDB, Solana y dashboard, pero no prueba por sí sola la detección de IA ni la mitigación SDN.
 
-El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes del despliegue están en [docker/.env.example](docker/.env.example).
+El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes locales del despliegue están en `docker/.env`; se crea con `./ips_manager.sh init-config`.
 
 ### Apagado completo y conservación de datos
 
@@ -142,6 +135,7 @@ Ejecuta `./ips_manager.sh --help` para ver la lista en el sistema. Los comandos 
 
 | Comando | Función |
 | --- | --- |
+| `./ips_manager.sh init-config` | Genera `docker/.env` y `backend/.env` si no existen; conserva archivos existentes. |
 | `./ips_manager.sh build` | Construye las imágenes de los servicios. |
 | `./ips_manager.sh config` | Valida la configuración de Compose sin imprimir sus valores. |
 | `./ips_manager.sh start` | Arranque completo: núcleo, VNX y detector. |
@@ -160,7 +154,7 @@ El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estad
 
 ### Auditoría local con Solana
 
-El perfil `audit` está activo en la configuración de ejemplo. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas si hace falta. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
+El perfil `audit` está habilitado por defecto en la configuración inicial que crea `./ips_manager.sh init-config`. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas si hace falta. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
 
 Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED=true` y `COMPOSE_PROFILES=audit` en `docker/.env` y ejecuta `./ips_manager.sh start-core`. Para operar con la auditoría desactivada, usa `SOLANA_ENABLED=false` y retira `audit` de `COMPOSE_PROFILES`.
 
@@ -174,7 +168,7 @@ Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED
 | Laboratorio 1 | 20 | `192.168.20.0/24` | `lab1pc1`, `lab1pc2` |
 | Laboratorio 2 | 30 | `192.168.30.0/24` | `lab2pc1`, `lab2pc2` |
 
-La topología física necesita un puerto espejo o TAP para entregar tráfico al detector y un switch controlable en la ruta del tráfico que se quiera mitigar. Los nombres de interfaz de `docker/.env.example` corresponden a VNX.
+La topología física necesita un puerto espejo o TAP para entregar tráfico al detector y un switch controlable en la ruta del tráfico que se quiera mitigar. Los nombres de interfaz iniciales de `docker/.env` corresponden a VNX y se pueden ajustar para cada instalación.
 
 ---
 
@@ -201,7 +195,7 @@ Roles implementados:
 
 El backend envía alertas al correo registrado de cada cuenta **activa** con rol `operator` o `admin`. El administrador asigna las direcciones en *Usuarios*; los correos duplicados se deduplican y se puede definir un umbral mínimo de severidad.
 
-El relay SMTP y sus credenciales se configuran localmente en `backend/.env` a partir de `backend/.env.example`. La carta de compromiso asigna al cliente la provisión del relay y de sus destinatarios autorizados. No guardes estas credenciales en MongoDB ni en el frontend. Tras completar la configuración, reinicia el backend.
+El relay SMTP y sus credenciales se configuran localmente en `backend/.env`, generado por `./ips_manager.sh init-config`. La carta de compromiso asigna al cliente la provisión del relay y de sus destinatarios autorizados. Deja los campos vacíos si no tienes un relay autorizado. No guardes estas credenciales en MongoDB ni en el frontend. Tras completar la configuración, reinicia el backend.
 
 Desde *Usuarios* se puede enviar una prueba a una cuenta seleccionada. La prueba usa datos sintéticos identificados como **PRUEBA SIMULADA**; no inserta una alerta, no genera tráfico y no modifica la red.
 
