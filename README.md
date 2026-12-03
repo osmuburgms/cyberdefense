@@ -323,6 +323,7 @@ cyberdefense/
 | Síntoma | Qué verificar |
 | --- | --- |
 | `Can't locate Readonly.pm` al ejecutar VNX | `./install.sh --docker` instala `libreadonly-perl` y comprueba VNX. |
+| VNX indica que faltan `qemu-img` o `wmctrl` | Instala `qemu-utils` y `wmctrl` con `sudo apt install -y qemu-utils wmctrl`, y vuelve a ejecutar `./install.sh --docker`. Las versiones nuevas del instalador incluyen estas dependencias. |
 | Error de LXC con `ubuntu.common.conf` | El gestor crea la referencia a `common.conf` si el archivo de compatibilidad falta. Si sigue fallando, revisa el rootfs y el error de VNX en Ubuntu. |
 | Dashboard sin API o MongoDB no disponible | Revisa `./ips_manager.sh status` y `./ips_manager.sh logs-backend`. |
 | El detector no está saludable | Comprueba `IPS_INTERFACES` y `./ips_manager.sh logs-ia`. Las interfaces deben existir en Ubuntu antes de iniciar el detector. |

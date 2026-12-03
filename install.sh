@@ -64,7 +64,7 @@ VNX_CORE_PACKAGES=(
     libnet-ip-perl libnet-ipv6addr-perl libnet-pcap-perl libnet-telnet-perl
     libreadonly-perl libswitch-perl libsys-virt-perl libterm-readline-perl-perl
     libxml-checker-perl libxml-dom-perl libxml-libxml-perl libxml-parser-perl
-    libxml-tidy-perl lxc lxc-templates openvswitch-switch pv
+    libxml-tidy-perl lxc lxc-templates openvswitch-switch pv qemu-utils wmctrl
     uml-utilities vlan lsof libvirt-clients libvirt-daemon-system
 )
 
@@ -231,7 +231,7 @@ done
 
 VNX_PACKAGES=(
     "${VNX_CORE_PACKAGES[@]}"
-    bash-completion picocom screen tree virt-manager virt-viewer w3m wmctrl
+    bash-completion picocom screen tree virt-manager virt-viewer w3m
     qemu-kvm xdotool xfce4-terminal xterm
 )
 
