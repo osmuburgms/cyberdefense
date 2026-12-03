@@ -53,35 +53,114 @@ Desarrollado como Proyecto Integrador de la Facultad de Ingeniería en Electrici
 
 En un mismo servidor Ubuntu 26.04, Docker ejecuta React/Nginx, FastAPI, MongoDB, Ryu y un validador local de Solana. El detector comparte el espacio de red del anfitrión para leer las interfaces de captura. VNX, LXC, libvirt y Open vSwitch se instalan en Ubuntu.
 
+### Primera instalación (clon nuevo)
+
+Clona el repositorio y entra al directorio del proyecto:
+
+```bash
+git clone https://github.com/osmuburgms/cyberdefense.git
+cd cyberdefense
+```
+
+Instala los requisitos del anfitrión y prepara la configuración local:
+
 ```bash
 ./install.sh --docker
 cp -n docker/.env.example docker/.env
-./ips_manager.sh build
+```
+
+Revisa `docker/.env` y confirma que la auditoría local esté habilitada:
+
+```dotenv
+SOLANA_ENABLED=true
+COMPOSE_PROFILES=audit
+```
+
+`cp -n` no reemplaza un archivo `docker/.env` que ya existe. Si ya existe, edita solo los valores que necesites y conserva los secretos y rutas locales. No compartas ni subas `docker/.env` o `docker/.runtime/`.
+
+El arranque completo construye las imágenes que hagan falta, levanta la aplicación y el validador Solana, e inicia el escenario VNX y el detector:
+
+```bash
+./ips_manager.sh config
 ./ips_manager.sh start
 ./ips_manager.sh create-users
 ```
 
-Ejecuta el gestor como tu usuario con acceso a Docker. El gestor pide `sudo` para operar VNX y OVS. El escenario requiere el rootfs indicado en [datacenter_sdn.xml](scenarios/datacenter_sdn.xml). El instalador muestra cómo obtenerlo al final. Si necesitas mantener separada la preparación de la red, `./ips_manager.sh start-core` arranca la aplicación sin VNX y `./ips_manager.sh start-sensor` inicia el detector cuando exista la interfaz de captura configurada.
+`create-users` se ejecuta una vez para crear las cuentas iniciales y solicita sus contraseñas. Si las imágenes ya están construidas, no es necesario ejecutar `build` antes de `start`; `start` construye o actualiza los servicios. `./ips_manager.sh build` está disponible para construir imágenes por separado.
 
-Abre `http://127.0.0.1:5173`. El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes del despliegue están en [docker/.env.example](docker/.env.example). Las credenciales se generan una vez en `docker/.runtime/`, con permisos privados. Guarda ese directorio junto con los respaldos de los volúmenes.
+Ejecuta el gestor con tu usuario habitual y acceso a Docker, no como `root`. El gestor solicita `sudo` cuando necesita operar VNX u Open vSwitch. El escenario requiere el rootfs indicado en [datacenter_sdn.xml](scenarios/datacenter_sdn.xml); el instalador indica cómo obtenerlo si falta.
 
-### Operación
+### Arranques posteriores
+
+Después de haberlo detenido con los comandos de apagado de abajo, vuelve a la carpeta del repositorio y ejecuta:
+
+```bash
+./ips_manager.sh start
+```
+
+Esto levanta el stack completo usando la configuración, las credenciales, el firmante de Solana y los volúmenes persistentes que ya existen. No vuelvas a ejecutar `install.sh` ni `create-users` en cada arranque. Conserva `docker/.runtime/` y los volúmenes de Docker: contienen credenciales, la clave de auditoría y los datos de MongoDB y Solana.
+
+Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detector), usa:
+
+```bash
+./ips_manager.sh start-core
+```
+
+`start-sensor` inicia solo el detector; úsalo cuando VNX ya esté activo y existan las interfaces configuradas en `IPS_INTERFACES`. `start` equivale a preparar el núcleo, iniciar VNX y después iniciar el detector.
+
+### Verificación rápida
+
+```bash
+./ips_manager.sh status
+```
+
+Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, MongoDB y Solana deben aparecer como conectados. Para comprobar una alerta, abre un evento y revisa que su registro de Solana tenga firma y estado confirmado. Una alerta sintética valida el recorrido de API, MongoDB, Solana y dashboard, pero no prueba por sí sola la detección de IA ni la mitigación SDN.
+
+El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes del despliegue están en [docker/.env.example](docker/.env.example).
+
+### Apagado completo y conservación de datos
+
+Si iniciaste todo con `./ips_manager.sh start`, detén primero el escenario de red y luego los contenedores:
+
+```bash
+./ips_manager.sh stop-sdn
+./ips_manager.sh stop
+```
+
+`stop-sdn` detiene el detector y apaga el escenario VNX; puede solicitar la contraseña de `sudo`. `stop` detiene y elimina los contenedores y redes de Compose, pero **conserva los volúmenes** de MongoDB y Solana y los archivos de `docker/.runtime/`. Comprueba el apagado con:
+
+```bash
+./ips_manager.sh status
+docker ps --filter name=cyberdefense
+```
+
+Si solo habías ejecutado `start-core` y no iniciaste VNX, basta con `./ips_manager.sh stop`. No uses `docker compose down -v` ni borres `docker/.runtime/` para liberar recursos: podrías perder los datos, el ledger o el firmante. `stop-sdn` y `stop` no detienen el servicio Docker del anfitrión ni Open vSwitch, que pueden ser compartidos con otros proyectos.
+
+### Comandos del gestor
+
+Ejecuta `./ips_manager.sh --help` para ver la lista en el sistema. Los comandos principales son:
 
 | Comando | Función |
 | --- | --- |
+| `./ips_manager.sh build` | Construye las imágenes de los servicios. |
 | `./ips_manager.sh config` | Valida la configuración de Compose sin imprimir sus valores. |
-| `./ips_manager.sh status` | Muestra estado y salud de los servicios. |
+| `./ips_manager.sh start` | Arranque completo: núcleo, VNX y detector. |
+| `./ips_manager.sh start-core` | Arranca los servicios Docker sin VNX ni detector. |
+| `./ips_manager.sh start-sensor` | Arranca el detector cuando la red y sus interfaces ya están disponibles. |
+| `./ips_manager.sh status` | Muestra estado y salud de los servicios, incluidos los perfiles. |
+| `./ips_manager.sh create-users` | Crea las cuentas iniciales; normalmente solo se usa en la primera instalación. |
+| `./ips_manager.sh setup-audit [clave.json]` | Prepara el firmante local de auditoría; opcionalmente, importa una clave existente. |
+| `./ips_manager.sh stop-sdn` | Detiene el detector y apaga el escenario VNX. |
 | `./ips_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
-| `./ips_manager.sh stop-sdn` | Detiene el detector y apaga el escenario VNX, conservando sus definiciones. |
-| `./ips_manager.sh clean-switch` | Retira las reglas de mitigación identificadas con la cookie del IPS. |
+| `./ips_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
 | `./ips_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
-| `./ips_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado. |
+| `./ips_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. El detector arranca en modo de observación. En el escenario VNX aislado, `IPS_MITIGATION_ENABLED=true` permite solicitar mitigación a Ryu. El resultado queda registrado como solicitado o fallido según la respuesta del controlador. Para la red física, ajusta la captura y el inventario antes de pasar de observación a mitigación.
 
 ### Auditoría local con Solana
 
-El perfil `audit` está activo en la configuración de ejemplo. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
+El perfil `audit` está activo en la configuración de ejemplo. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas si hace falta. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
 
 Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED=true` y `COMPOSE_PROFILES=audit` en `docker/.env` y ejecuta `./ips_manager.sh start-core`. Para operar con la auditoría desactivada, usa `SOLANA_ENABLED=false` y retira `audit` de `COMPOSE_PROFILES`.
 
