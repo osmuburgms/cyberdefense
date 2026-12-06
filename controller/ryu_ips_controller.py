@@ -2,17 +2,38 @@ import hmac
 import ipaddress
 import json
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ryu.app.wsgi import ControllerBase, WSGIApplication, route
 from ryu.base import app_manager
-from ryu.controller import dpset
-from ryu.controller.handler import set_ev_cls
+from ryu.controller import dpset, ofp_event
+from ryu.controller.handler import DEAD_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
+from ryu.lib import hub
 from ryu.ofproto import ofproto_v1_3
 from webob import Response
 
 
 MITIGATION_COOKIE = 0x4359444546450001
+MITIGATION_TABLE = 0
+MITIGATION_PRIORITY = 100
+MITIGATION_TIMEOUT_SECONDS = 3
+
+
+@dataclass
+class MitigationConfirmation:
+    source: str
+    barrier_xid: int
+    stats_xid: int
+    barrier_received: hub.Event = field(default_factory=hub.Event)
+    stats_received: hub.Event = field(default_factory=hub.Event)
+    matched: bool = False
+    error: str | None = None
+
+    def fail(self, reason):
+        self.error = reason
+        self.barrier_received.set()
+        self.stats_received.set()
 
 
 def load_engine_key():
@@ -50,10 +71,8 @@ class IPSController(ControllerBase):
         except ValueError:
             return Response(status=400, json_body={"error": "Se requiere una dirección IPv4 válida"})
 
-        print(f"🛑 [API] Orden de bloqueo recibida para IP: {source}")
-        if not self.my_app_ins.agregar_regla_bloqueo_global(source):
-            return Response(status=503, json_body={"error": "No hay switches registrados"})
-        return Response(json_body={"status": "requested", "ip": source})
+        status, result = self.my_app_ins.apply_mitigation(source)
+        return Response(status=status, json_body=result)
 
 
 class IPSSDNController(app_manager.RyuApp):
@@ -69,6 +88,7 @@ class IPSSDNController(app_manager.RyuApp):
         self.engine_key = load_engine_key()
         self.wsgi = kwargs['wsgi']
         self.dpset = kwargs['dpset']
+        self.pending_mitigations = {}
         self.wsgi.register(IPSController, {'my_app': self})
 
     @set_ev_cls(dpset.EventDP, dpset.DPSET_EV_DISPATCHER)
@@ -87,32 +107,128 @@ class IPSSDNController(app_manager.RyuApp):
         # El pipeline NORMAL de OVS respeta los tags de acceso y aprende por
         # VLAN. El aprendizaje manual/FLOOD del controlador podría mezclar L2.
         actions = [parser.OFPActionOutput(ofproto.OFPP_NORMAL)]
-        self.add_flow(datapath, 0, match, actions)
+        datapath.send_msg(self._flow_mod(datapath, 0, match, actions))
 
-    def add_flow(self, datapath, priority, match, actions, buffer_id=None, *, cookie=0):
+    def _flow_mod(self, datapath, priority, match, actions, *, cookie=0):
         ofproto = datapath.ofproto
         parser = datapath.ofproto_parser
-        inst = [parser.OFPInstructionActions(ofproto.OFPIT_APPLY_ACTIONS, actions)]
-        if buffer_id is not None:
-            mod = parser.OFPFlowMod(datapath=datapath, buffer_id=buffer_id,
-                                    cookie=cookie, priority=priority, match=match,
-                                    instructions=inst)
-        else:
-            mod = parser.OFPFlowMod(datapath=datapath, cookie=cookie, priority=priority,
-                                    match=match, instructions=inst)
-        datapath.send_msg(mod)
+        instructions = [parser.OFPInstructionActions(ofproto.OFPIT_APPLY_ACTIONS, actions)]
+        return parser.OFPFlowMod(
+            datapath=datapath,
+            cookie=cookie,
+            table_id=MITIGATION_TABLE,
+            priority=priority,
+            match=match,
+            instructions=instructions,
+        )
 
-    def agregar_regla_bloqueo_global(self, ip_atacante):
+    def apply_mitigation(self, source):
         switches = self.dpset.get_all()
+        result = {"status": "unverified", "ip": source, "switches": []}
         if not switches:
-            print("⚠️ [ERROR] No hay switches registrados. La regla no pudo instalarse.")
-            return False
-        
-        for dpid, datapath in switches:
-            parser = datapath.ofproto_parser
-            match = parser.OFPMatch(eth_type=0x0800, ipv4_src=ip_atacante)
-            actions = [] 
-            self.add_flow(datapath, 100, match, actions, cookie=MITIGATION_COOKIE)
-            print(f"🛑 [IPS] Regla DROP enviada para IP {ip_atacante} en DPID {dpid}")
-        return True
+            result["error"] = "No hay switches registrados"
+            return 503, result
+
+        try:
+            with hub.Timeout(MITIGATION_TIMEOUT_SECONDS):
+                for dpid, datapath in switches:
+                    error = self._confirm_mitigation(datapath, source)
+                    if error:
+                        result["error"] = error
+                        self.logger.warning("Mitigación sin confirmar para %s en %016x: %s", source, dpid, error)
+                        return 502, result
+                    result["switches"].append(f"{dpid:016x}")
+        except hub.Timeout:
+            result["error"] = "Venció el plazo de confirmación OpenFlow"
+            self.logger.warning("Mitigación sin confirmar para %s: %s", source, result["error"])
+            return 504, result
+
+        result["status"] = "applied"
+        self.logger.info("Mitigación DROP verificada para %s en %s", source, ", ".join(result["switches"]))
+        return 200, result
+
+    def _confirm_mitigation(self, datapath, source):
+        parser = datapath.ofproto_parser
+        match = parser.OFPMatch(eth_type=0x0800, ipv4_src=source)
+        flow_mod = self._flow_mod(
+            datapath, MITIGATION_PRIORITY, match, [], cookie=MITIGATION_COOKIE
+        )
+        barrier = parser.OFPBarrierRequest(datapath)
+        stats = parser.OFPFlowStatsRequest(
+            datapath,
+            table_id=MITIGATION_TABLE,
+            cookie=MITIGATION_COOKIE,
+            cookie_mask=0xFFFFFFFFFFFFFFFF,
+            match=match,
+        )
+        messages = (flow_mod, barrier, stats)
+        for message in messages:
+            datapath.set_xid(message)
+        confirmation = MitigationConfirmation(source, barrier.xid, stats.xid)
+        for message in messages:
+            self.pending_mitigations[(datapath, message.xid)] = confirmation
+
+        try:
+            if not datapath.send_msg(flow_mod) or not datapath.send_msg(barrier):
+                return "El switch se desconectó al enviar la mitigación"
+            # La barrera ordena la verificación después del FlowMod. Las
+            # estadísticas comprueban que el switch realmente instaló el DROP.
+            confirmation.barrier_received.wait()
+            if confirmation.error:
+                return confirmation.error
+            if not datapath.send_msg(stats):
+                return "El switch se desconectó al consultar la regla"
+            confirmation.stats_received.wait()
+            if confirmation.error:
+                return confirmation.error
+            if self.dpset.get(datapath.id) is not datapath:
+                return "La conexión del switch cambió durante la verificación"
+            if not confirmation.matched:
+                return "El switch no reportó la regla DROP esperada"
+            return None
+        finally:
+            for message in messages:
+                self.pending_mitigations.pop((datapath, message.xid), None)
+
+    @set_ev_cls(ofp_event.EventOFPBarrierReply, MAIN_DISPATCHER)
+    def _barrier_reply(self, ev):
+        msg = ev.msg
+        confirmation = self.pending_mitigations.get((msg.datapath, msg.xid))
+        if confirmation and msg.xid == confirmation.barrier_xid:
+            confirmation.barrier_received.set()
+
+    @set_ev_cls(ofp_event.EventOFPFlowStatsReply, MAIN_DISPATCHER)
+    def _flow_stats_reply(self, ev):
+        msg = ev.msg
+        confirmation = self.pending_mitigations.get((msg.datapath, msg.xid))
+        if not confirmation or msg.xid != confirmation.stats_xid:
+            return
+        ofproto = msg.datapath.ofproto
+        expected_match = {"eth_type": 0x0800, "ipv4_src": confirmation.source}
+        confirmation.matched = confirmation.matched or any(
+            flow.cookie == MITIGATION_COOKIE
+            and flow.table_id == MITIGATION_TABLE
+            and flow.priority == MITIGATION_PRIORITY
+            and dict(flow.match.items()) == expected_match
+            and all(
+                instruction.type == ofproto.OFPIT_APPLY_ACTIONS and not instruction.actions
+                for instruction in flow.instructions
+            )
+            for flow in msg.body
+        )
+        if not msg.flags & ofproto.OFPMPF_REPLY_MORE:
+            confirmation.stats_received.set()
+
+    @set_ev_cls(ofp_event.EventOFPErrorMsg, MAIN_DISPATCHER)
+    def _openflow_error(self, ev):
+        msg = ev.msg
+        confirmation = self.pending_mitigations.get((msg.datapath, msg.xid))
+        if confirmation:
+            confirmation.fail(f"El switch rechazó la operación OpenFlow (tipo {msg.type}, código {msg.code})")
+
+    @set_ev_cls(ofp_event.EventOFPStateChange, DEAD_DISPATCHER)
+    def _switch_disconnected(self, ev):
+        for (datapath, xid), confirmation in self.pending_mitigations.items():
+            if datapath is ev.datapath and xid == confirmation.barrier_xid:
+                confirmation.fail("El switch se desconectó durante la verificación")
 

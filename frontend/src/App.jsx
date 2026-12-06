@@ -878,16 +878,15 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
         </div>
       )}
 
-      {/* Estado inferior */}
-      <div className="cd-map-status absolute bottom-1 left-1/2 -translate-x-1/2 text-[11px] font-mono text-center px-2 pointer-events-none">
-        {blocked ? (
-          <span className="text-green-400">Estado: Mitigación quirúrgica activa mediante reglas DROP en OVS.</span>
-        ) : isActive && latestAlert ? (
-          <span className="text-yellow-400">Estado: Tráfico permitido — sin regla de bloqueo activa.</span>
-        ) : (
-          <span className="text-gray-500">Estado: Red en reposo. Sin amenazas activas en este momento.</span>
-        )}
-      </div>
+      {(blocked || (isActive && latestAlert)) && (
+        <div className="cd-map-status absolute bottom-1 left-1/2 -translate-x-1/2 text-[11px] font-mono text-center px-2 pointer-events-none">
+          {blocked ? (
+            <span className="text-green-400">Estado: Mitigación quirúrgica activa mediante reglas DROP en OVS.</span>
+          ) : (
+            <span className="text-yellow-400">Estado: Tráfico permitido — sin regla de bloqueo activa.</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

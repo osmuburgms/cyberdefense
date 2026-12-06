@@ -52,9 +52,9 @@ IPS_DASHBOARD_PORT=5173
 IPS_BACKEND_PORT=8001
 IPS_RYU_API_PORT=8080
 
-# Interfaces del escenario VNX y modo inicial de solo observación.
+# Interfaces y mitigación del escenario VNX.
 IPS_INTERFACES=attacker-e1,attacker-e2,attacker-e3
-IPS_MITIGATION_ENABLED=false
+IPS_MITIGATION_ENABLED=true
 
 # Auditoría local con Solana.
 SOLANA_ENABLED=true

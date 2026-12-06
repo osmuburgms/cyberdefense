@@ -168,18 +168,30 @@ def orientar(ip_a, puerto_a, ip_b, puerto_b):
 def notificar_ryu_bloqueo(ip_atacante):
     try:
         headers = {"X-API-Key": ENGINE_KEY} if ENGINE_KEY else {}
-        response = requests.post(RYU_API_URL, json={"ip": ip_atacante}, headers=headers, timeout=1)
+        response = requests.post(RYU_API_URL, json={"ip": ip_atacante}, headers=headers, timeout=(1, 5))
         response.raise_for_status()
+        confirmation = response.json()
     except requests.exceptions.RequestException as error:
-        print(f"⚠️ [IPS] No se aceptó la solicitud de mitigación: {error}")
+        print(f"⚠️ [IPS] No se pudo confirmar la mitigación: {error}")
         return "MITIGATION_FAILED"
-    print(f"🛡️ [IPS] Mitigación solicitada al controlador para {ip_atacante}")
-    return "MITIGATION_REQUESTED"
+
+    if (
+        not isinstance(confirmation, dict)
+        or confirmation.get("status") != "applied"
+        or confirmation.get("ip") != ip_atacante
+        or not isinstance(confirmation.get("switches"), list)
+        or not confirmation["switches"]
+    ):
+        print(f"⚠️ [IPS] Ryu no confirmó una regla DROP para {ip_atacante}")
+        return "MITIGATION_FAILED"
+
+    print(f"🛡️ [IPS] Regla DROP confirmada en OVS para {ip_atacante}")
+    return "DROP"
 
 
 def notificar_backend(clase, confianza, atacante, victima, puerto):
     action = "DETECTED"
-    if MITIGATION_ENABLED and atacante != "N/A":
+    if MITIGATION_ENABLED and atacante in ATTACKER_IPS:
         action = notificar_ryu_bloqueo(atacante)
     try:
         payload = {

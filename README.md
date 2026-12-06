@@ -111,6 +111,41 @@ Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, Mo
 
 El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes locales del despliegue están en `docker/.env`; se crea con `./ips_manager.sh init-config`.
 
+### Acceso al host `attacker` y pruebas seguras
+
+Con el escenario VNX en ejecución (`./ips_manager.sh start`), abre una terminal del anfitrión y entra al contenedor:
+
+```bash
+sudo lxc-attach -n attacker -- /bin/bash -l
+```
+
+Dentro del contenedor puedes inspeccionar su estado de red con comandos no destructivos:
+
+```bash
+hostname
+ip -br addr
+ip route
+```
+
+Para comprobar conectividad básica hacia un servidor del laboratorio, usa solo una prueba breve y autorizada:
+
+```bash
+ping -c 3 -W 1 192.168.1.10
+```
+
+Sal de la consola con `exit`. El nodo `attacker` también tiene una interfaz conectada a `virbr0`; no asumas que el tráfico que origine puede alcanzar únicamente los nodos de laboratorio. Verifica el aislamiento y las rutas antes de hacer cualquier prueba de red.
+
+No ejecutes desde este nodo PortScan, ARP spoofing, DoS ni intentos de fuerza bruta. Pueden afectar servicios o equipos ajenos, y el escenario incluye conectividad externa potencial. Para comprobar que una alerta recorre API → MongoDB → Solana → dashboard, envía un evento sintético desde el anfitrión (no genera tráfico de ataque):
+
+```bash
+curl -fsS \
+  -H "X-API-Key: $(cat docker/.runtime/engine-key)" \
+  --json '{"attack_type":"Prueba sintética (sin tráfico)","confidence":1,"attacker_ip":"192.168.1.50","victim_ip":"192.168.1.10","victim_port":80,"action_taken":"DETECTED"}' \
+  http://127.0.0.1:8001/api/alerts
+```
+
+La respuesta confirma que el backend aceptó el evento; luego revisa en el dashboard que se haya guardado y que su estado de Solana llegue a **CONFIRMADA**. Esta prueba **no verifica la detección del modelo** ni que el tráfico se haya clasificado como ataque: solo valida el procesamiento de una alerta ya formada. Para evaluar el detector, usa capturas de tráfico autorizadas o un entorno de ciberseguridad aislado y aprobado; no lances tráfico ofensivo contra redes públicas o sistemas de terceros.
+
 ### Apagado completo y conservación de datos
 
 Si iniciaste todo con `./ips_manager.sh start`, detén primero el escenario de red y luego los contenedores:
@@ -150,7 +185,9 @@ Ejecuta `./ips_manager.sh --help` para ver la lista en el sistema. Los comandos 
 | `./ips_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
 | `./ips_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
-El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. El detector arranca en modo de observación. En el escenario VNX aislado, `IPS_MITIGATION_ENABLED=true` permite solicitar mitigación a Ryu. El resultado queda registrado como solicitado o fallido según la respuesta del controlador. Para la red física, ajusta la captura y el inventario antes de pasar de observación a mitigación.
+El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
+
+Si ya tenías una configuración local para VNX, ajusta `IPS_MITIGATION_ENABLED=true` en `docker/.env` y ejecuta `./ips_manager.sh start` para usar las imágenes actualizadas.
 
 ### Auditoría local con Solana
 
