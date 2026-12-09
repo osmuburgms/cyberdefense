@@ -10,34 +10,7 @@ Desarrollado como Proyecto Integrador de la Facultad de Ingeniería en Electrici
 
 ## Arquitectura
 
-```
-        Red física / virtual (LXC + Open vSwitch + VNX)
-                          │
-                 ┌────────▼─────────┐
-                 │  Ryu Controller   │  OpenFlow 1.3  (plano de control)
-                 └────────┬─────────┘
-                          │ reglas de flujo dinámicas
-                 ┌────────▼─────────┐
-                 │   Open vSwitch   │  (plano de datos)
-                 └────────┬─────────┘
-                          │
-        ┌─────────────────┼─────────────────┐
-        │                 │                 │
-  ┌─────▼─────┐   ┌───────▼────────┐  ┌─────▼──────┐
-  │ Percepción │   │    Análisis    │  │  Control   │
-  │  (Scapy)   │──▶│   (LightGBM)   │─▶│ (mitigación)│
-  └───────────┘   └───────┬────────┘  └────────────┘
-                           │ eventos
-                 ┌─────────▼──────────┐
-                 │ Backend (FastAPI)  │──▶ MongoDB (alertas, usuarios, config)
-                 │      :8001         │──▶ Solana  (registro auditable)
-                 └─────────┬──────────┘
-                           │  REST + WebSocket
-                 ┌─────────▼──────────┐
-                 │ Frontend (React)   │  :5173
-                 │  dashboard web     │
-                 └────────────────────┘
-```
+![Diagrama de arquitectura de CyberDefense SDN](latex/recursos/CyberDefense_despues_diagrama.svg)
 
 | Capa | Tecnología | Ubicación |
 |------|-----------|-----------|
