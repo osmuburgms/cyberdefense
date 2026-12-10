@@ -4,4 +4,5 @@
 !main.py
 !notifications.py
 !settings.py
+!host_config.py
 !crear_usuarios_iniciales.py

@@ -27,6 +27,7 @@ services:
       MONGO_URL: mongodb://cyberdefense:${IPS_MONGO_PASSWORD}@mongodb:27017/cyberdefense
       IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
       IPS_JWT_SECRET: ${IPS_JWT_SECRET:?Inicializa las credenciales con ips_manager.sh}
+      IPS_HOST_AGENT_SOCKET: /run/cyberdefense/host-agent.sock
       SOLANA_ENABLED: ${SOLANA_ENABLED:-false}
       SOLANA_URL: http://solana:8899
       SOLANA_KEYPAIR_FILE: /run/cyberdefense/signer/id.json
@@ -38,6 +39,11 @@ services:
         source: ${IPS_RUNTIME_DIR:-./.runtime}/signer
         target: /run/cyberdefense/signer
         read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${IPS_HOST_AGENT_SOCKET:?Inicia el agente de aprovisionamiento con ips_manager.sh}
+        target: /run/cyberdefense/host-agent.sock
         bind:
           create_host_path: false
     ports:

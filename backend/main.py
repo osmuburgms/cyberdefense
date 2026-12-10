@@ -1,7 +1,10 @@
 from fastapi import FastAPI, BackgroundTasks, HTTPException, Query, WebSocket, WebSocketDisconnect, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware  # <--- 1. Importar CORS
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from ipaddress import IPv4Address
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
@@ -17,6 +20,7 @@ import asyncio
 import bcrypt
 import fcntl
 import hashlib
+import http.client
 import json
 import jwt as pyjwt
 import os
@@ -25,11 +29,13 @@ import pwd
 import re
 import secrets
 import signal
+import socket
 import struct
 import termios
 import uuid
 from datetime import datetime, timezone, timedelta
 
+from host_config import HOST_SEGMENTS, validate_host_data
 from settings import BACKEND_DIR, MONGO_URL, env_or_file
 
 from notifications import (  # noqa: E402
@@ -44,6 +50,7 @@ app = FastAPI(title="IPS Security Backend")
 CONTAINER_DEPLOYMENT = os.environ.get("IPS_DEPLOYMENT") == "container"
 HOST_OPERATIONS_ENABLED = not CONTAINER_DEPLOYMENT
 HOST_OPERATIONS_UNAVAILABLE = "Las operaciones OVS/LXC se administran en el anfitrión."
+HOST_AGENT_SOCKET = os.environ.get("IPS_HOST_AGENT_SOCKET", "").strip()
 
 # --- 2. CONFIGURACIÓN DE CORS ---
 cors_origins = [
@@ -149,6 +156,61 @@ if ENGINE_API_KEY:
     print("   [auth] Clave de motor configurada: POST /api/alerts exige JWT o X-API-Key.")
 else:
     print("   [auth] Sin IPS_API_KEY: POST /api/alerts queda abierto (modo desarrollo).")
+
+
+class HostAgentError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, socket_path: str, timeout: float = 120):
+        super().__init__("localhost", timeout=timeout)
+        self.socket_path = socket_path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
+def _host_agent_request_sync(method: str, path: str, payload: dict | None = None):
+    if not HOST_AGENT_SOCKET:
+        raise HostAgentError(503, "El agente de aprovisionamiento no está configurado")
+    if not ENGINE_API_KEY:
+        raise HostAgentError(503, "No hay clave de motor configurada para el agente")
+
+    headers = {"X-API-Key": ENGINE_API_KEY}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode("utf-8")
+    connection = UnixHTTPConnection(HOST_AGENT_SOCKET)
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        raw_body = response.read(65536)
+    except (OSError, http.client.HTTPException, TimeoutError) as error:
+        raise HostAgentError(503, f"No se puede conectar con el agente de aprovisionamiento: {error}") from error
+    finally:
+        connection.close()
+
+    try:
+        data = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise HostAgentError(502, "El agente devolvió una respuesta inválida") from error
+    if response.status >= 400:
+        detail = data.get("detail", f"El agente respondió HTTP {response.status}") if isinstance(data, dict) else (
+            f"El agente respondió HTTP {response.status}"
+        )
+        raise HostAgentError(response.status, str(detail))
+    return data
+
+
+async def host_agent_request(method: str, path: str, payload: dict | None = None):
+    return await asyncio.to_thread(_host_agent_request_sync, method, path, payload)
 
 
 def hash_password(plain: str) -> str:
@@ -654,6 +716,25 @@ class ExecRequest(BaseModel):
     session_id: str | None = None
 
 
+class HostProvisionModel(BaseModel):
+    name: str = Field(min_length=2, max_length=32, pattern=r"^[a-z][a-z0-9-]{1,31}$")
+    ip: IPv4Address
+    segment_id: Literal["servers", "lab1", "lab2"]
+    role: Literal["server", "pc"]
+    os: Literal["ubuntu"] = "ubuntu"
+
+    @model_validator(mode="after")
+    def validate_segment_address(self):
+        validate_host_data({
+            "name": self.name,
+            "ip": str(self.ip),
+            "segment_id": self.segment_id,
+            "role": self.role,
+            "os": self.os,
+        })
+        return self
+
+
 class DeleteManyModel(BaseModel):
     ids: list[str]
 
@@ -1117,11 +1198,20 @@ async def health(_user: dict = Depends(get_current_user)):
         except Exception:
             pass
 
+    host_provisioning = False
+    if HOST_AGENT_SOCKET:
+        try:
+            await host_agent_request("GET", "/health")
+            host_provisioning = True
+        except HostAgentError:
+            host_provisioning = False
+
     return {
         "mongodb": mongo_ok,
         "solana": solana_ok,
         "solana_enabled": SOLANA_ENABLED,
         "host_operations": HOST_OPERATIONS_ENABLED,
+        "host_provisioning": host_provisioning,
     }
 
 @app.get("/api/blockchain/diag")
@@ -1357,23 +1447,76 @@ async def clean_switch(_user: dict = Depends(get_current_user)):
 
 
 # --- 5. MINICONSOLA SDN: hosts y ejecución remota en VNX/LXC ---
-@app.get("/api/hosts")
-async def list_hosts(_user: dict = Depends(get_current_user)):
-    """Hosts disponibles para la miniconsola del frontend (topología VNX)."""
-    return [
-        {
-            "id": hid,
+def _static_hosts_response() -> list[dict]:
+    segment_by_vlan = {value["vlan"]: key for key, value in HOST_SEGMENTS.items()}
+    hosts = []
+    for host_id, info in ALLOWED_HOSTS.items():
+        vlan = info.get("vlan")
+        hosts.append({
+            "id": host_id,
+            "name": host_id,
             "ip": info["ip"],
             "ips": info.get("ips", [info["ip"]]),
             "label": info["label"],
             "desc": info["desc"],
+            "role": "attacker" if host_id == "attacker" else ("server" if host_id.startswith("server") else "pc"),
+            "os": "ubuntu",
             "segment": info.get("segment"),
-            "vlan": info.get("vlan"),
-            "vlans": info.get("vlans", [info["vlan"]] if info.get("vlan") else []),
+            "segment_id": segment_by_vlan.get(vlan),
+            "vlan": vlan,
+            "vlans": info.get("vlans", [vlan] if vlan else []),
             "subnet": info.get("subnet"),
-        }
-        for hid, info in ALLOWED_HOSTS.items()
+        })
+    return hosts
+
+
+@app.get("/api/host-segments")
+async def list_host_segments(_user: dict = Depends(get_current_user)):
+    return [
+        {"id": segment_id, **segment}
+        for segment_id, segment in HOST_SEGMENTS.items()
     ]
+
+
+@app.get("/api/hosts")
+async def list_hosts(_user: dict = Depends(get_current_user)):
+    """Hosts fijos y equipos registrados por el agente VNX del anfitrión."""
+    hosts = _static_hosts_response()
+    if not HOST_AGENT_SOCKET:
+        return hosts
+    try:
+        dynamic_hosts = await host_agent_request("GET", "/hosts")
+    except HostAgentError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
+    if not isinstance(dynamic_hosts, list):
+        raise HTTPException(status_code=502, detail="El agente devolvió un inventario inválido")
+    return [*hosts, *dynamic_hosts]
+
+
+@app.post("/api/hosts")
+async def create_host(body: HostProvisionModel, _admin: dict = Depends(require_admin)):
+    """Crea un LXC Ubuntu en el segmento SDN seleccionado."""
+    payload = body.model_dump()
+    payload["ip"] = str(body.ip)
+
+    try:
+        dynamic_hosts = await host_agent_request("GET", "/hosts")
+    except HostAgentError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
+    if not isinstance(dynamic_hosts, list):
+        raise HTTPException(status_code=502, detail="El agente devolvió un inventario inválido")
+
+    known_hosts = _static_hosts_response()
+    known_hosts.extend(dynamic_hosts)
+    if any(host.get("id") == body.name for host in known_hosts):
+        raise HTTPException(status_code=409, detail=f"Ya existe un equipo llamado {body.name}")
+    if any(str(body.ip) in [str(ip) for ip in host.get("ips", [host.get("ip")])] for host in known_hosts):
+        raise HTTPException(status_code=409, detail=f"La dirección IP {body.ip} ya está asignada")
+
+    try:
+        return await host_agent_request("POST", "/hosts", payload)
+    except HostAgentError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
 
 
 @app.get("/api/hosts/{host}/ping")

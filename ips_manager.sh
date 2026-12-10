@@ -4,7 +4,10 @@ set -euo pipefail
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 DOCKER_DIR="$PROJECT_DIR/docker"
 STATE_DIR="${IPS_RUNTIME_DIR:-$DOCKER_DIR/.runtime}"
-SCENARIO="$PROJECT_DIR/scenarios/datacenter_sdn.xml"
+BASE_SCENARIO="$PROJECT_DIR/scenarios/datacenter_sdn.xml"
+SCENARIO="$STATE_DIR/datacenter_sdn.xml"
+HOST_AGENT="$PROJECT_DIR/backend/host_agent.py"
+HOST_AGENT_SOCKET="$STATE_DIR/host-agent.sock"
 SWITCH="SDN_Net"
 OPENFLOW_TARGET="tcp:127.0.0.1:6653"
 MITIGATION_COOKIE="0x4359444546450001/0xffffffffffffffff"
@@ -106,6 +109,7 @@ initialize_state() {
     )
 
     export IPS_RUNTIME_DIR="$STATE_DIR"
+    export IPS_HOST_AGENT_SOCKET="$HOST_AGENT_SOCKET"
     export IPS_UID="$(id -u)" IPS_GID="$(id -g)"
     export IPS_MONGO_ROOT_PASSWORD="$(<"$STATE_DIR/mongo-root-password")"
     export IPS_MONGO_PASSWORD="$(<"$STATE_DIR/mongo-app-password")"
@@ -186,6 +190,40 @@ start_sdn() {
         sleep 1
     done
     fail "$SWITCH no estableció OpenFlow con Ryu. Revisa ./ips_manager.sh logs-ryu."
+}
+
+start_host_agent() {
+    command_exists python3
+    mkdir -p -- "$PROJECT_DIR/logs"
+    if python3 "$HOST_AGENT" --socket "$HOST_AGENT_SOCKET" --check; then
+        return
+    fi
+
+    sudo -v
+    sudo -n nohup python3 "$HOST_AGENT" \
+        --socket "$HOST_AGENT_SOCKET" \
+        --runtime-dir "$STATE_DIR" \
+        --base-scenario "$BASE_SCENARIO" \
+        --api-key-file "$STATE_DIR/engine-key" \
+        --socket-uid "$IPS_UID" \
+        --socket-gid "$IPS_GID" \
+        >> "$PROJECT_DIR/logs/host-agent.log" 2>&1 < /dev/null &
+
+    local attempt
+    for ((attempt = 1; attempt <= 30; attempt++)); do
+        if python3 "$HOST_AGENT" --socket "$HOST_AGENT_SOCKET" --check; then
+            return
+        fi
+        sleep 0.2
+    done
+    fail "No se pudo iniciar el agente de aprovisionamiento. Revisa logs/host-agent.log."
+}
+
+stop_host_agent() {
+    python3 "$HOST_AGENT" \
+        --socket "$HOST_AGENT_SOCKET" \
+        --api-key-file "$STATE_DIR/engine-key" \
+        --stop
 }
 
 start_core() {
@@ -293,11 +331,13 @@ case "$1" in
         ;;
     start)
         check_sdn
+        start_host_agent
         start_core
         start_sdn
         start_sensor
         ;;
     start-core)
+        start_host_agent
         start_core
         ;;
     start-sensor)
@@ -305,9 +345,11 @@ case "$1" in
         ;;
     stop)
         compose --profile '*' down
+        stop_host_agent
         ;;
     stop-sdn)
         check_sdn
+        start_host_agent
         compose --profile sensor stop detector
         sudo vnx -f "$SCENARIO" --shutdown
         ;;

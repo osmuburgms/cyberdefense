@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import HostTerminal from './components/HostTerminal.jsx';
+import AddHostModal from './components/AddHostModal.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Login from './pages/Login.jsx';
 import { AuthProvider, useAuth } from './auth.jsx';
@@ -10,6 +11,7 @@ import {
   Trash2, CheckCheck, X, RotateCcw, LayoutGrid,
   Sun, Moon, Search, ExternalLink, Copy, Check, RefreshCw, ChevronDown, ChevronUp,
   Terminal, Eraser, Maximize2, LogOut, KeyRound, Mail, Send,
+  Plus,
 } from 'lucide-react';
 
 const SAME_ORIGIN = import.meta.env.VITE_SAME_ORIGIN === 'true';
@@ -93,7 +95,13 @@ const TOPOLOGY = {
   lab2pc1: { ip: '192.168.30.11', label: 'Lab 2 · PC 1', role: 'pc', segment: 'Laboratorio 2', vlan: 30 },
   lab2pc2: { ip: '192.168.30.12', label: 'Lab 2 · PC 2', role: 'pc', segment: 'Laboratorio 2', vlan: 30 },
 };
-const TOPOLOGY_HOST_BY_IP = Object.fromEntries(Object.entries(TOPOLOGY).map(([id, host]) => [host.ip, id]));
+const STATIC_TOPOLOGY_HOSTS = Object.entries(TOPOLOGY).map(([id, host]) => ({
+  ...host,
+  id,
+  name: id,
+  os: 'ubuntu',
+  segment_id: host.role === 'server' ? 'servers' : host.role === 'pc' ? (id.startsWith('lab1') ? 'lab1' : 'lab2') : null,
+}));
 
 const TOPOLOGY_SEGMENTS = [
   { id: 'servers', label: 'SERVIDORES', subnet: '192.168.1.0/24', vlan: 10, hosts: ['server1', 'server2', 'server3', 'server4', 'server5'], anchor: { x: 51, y: 21 } },
@@ -166,11 +174,28 @@ function loadSettings() {
 function loadPositions() {
   const stored = loadJSON(STORAGE_KEYS.positions, {}) || {};
   const result = { ...DEFAULT_NODE_POSITIONS };
-  for (const id of Object.keys(DEFAULT_NODE_POSITIONS)) {
-    const p = stored[id];
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) result[id] = { x: p.x, y: p.y };
+  for (const [id, p] of Object.entries(stored)) {
+    if (/^(?:[a-z][a-z0-9-]{1,31}|switchNode)$/.test(id) && p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      result[id] = { x: p.x, y: p.y };
+    }
   }
   return result;
+}
+
+function defaultPositionsForHosts(hosts) {
+  const positions = { ...DEFAULT_NODE_POSITIONS };
+  const segmentY = { servers: 14, lab1: 52, lab2: 78 };
+  for (const segment of TOPOLOGY_SEGMENTS) {
+    const dynamicHosts = hosts.filter((host) => host.segment_id === segment.id && !segment.hosts.includes(host.id));
+    dynamicHosts.forEach((host, index) => {
+      const position = segment.hosts.length + index;
+      positions[host.id] = {
+        x: 65 + (position % 3) * 13,
+        y: Math.min(84, segmentY[segment.id] + Math.floor(position / 3) * 12),
+      };
+    });
+  }
+  return positions;
 }
 
 function loadTheme() {
@@ -668,7 +693,7 @@ function KpiStrip({ stats, totalAlerts, totalBlocked }) {
 
 // --- Mapa de red interactivo (nodos arrastrables) ---
 
-function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positions, onMoveNode, locked, isLight, onHostClick, onSwitchClick }) {
+function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positions, topologyHosts, segments, onMoveNode, locked, isLight, onHostClick, onSwitchClick }) {
   const containerRef = useRef(null);
   const dragRef = useRef(null); // { id, dx, dy, startX, startY, moved }
   const [draggingId, setDraggingId] = useState(null);
@@ -676,7 +701,7 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
   const P = positions;
   const idleLink = isLight ? '#b8cbe2' : '#3f5070';
   const idleBranch = isLight ? '#d6e2f0' : '#26344f';
-  const activeSegment = TOPOLOGY_SEGMENTS.find((segment) => segment.hosts.includes(targetLabel));
+  const activeSegment = segments.find((segment) => segment.hosts.includes(targetLabel));
 
   // Convierte la posición del puntero a % del contenedor. getBoundingClientRect ya
   // incluye el scale() del zoom, así que el cálculo es correcto a cualquier nivel de zoom.
@@ -717,7 +742,7 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
   const handlePointerUp = (id) => (e) => {
     const d = dragRef.current;
     if (d && !d.moved) {
-      if (onHostClick && TOPOLOGY[id]) {
+      if (onHostClick && topologyHosts[id]) {
         // Click sin arrastre sobre un host: abrir la miniconsola de ese host
         onHostClick(id);
       } else if (id === 'switchNode' && onSwitchClick) {
@@ -734,10 +759,10 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
   };
 
   const nodeProps = (id) => {
-    const clickable = !!TOPOLOGY[id];
+    const clickable = !!topologyHosts[id] && !!onHostClick;
     const isSwitch = id === 'switchNode';
     const title = clickable
-      ? 'Click para abrir consola · Arrastra para mover'
+      ? onHostClick ? 'Click para abrir consola · Arrastra para mover' : 'Equipo de la red SDN'
       : isSwitch
         ? 'Click para limpiar el switch (clean-switch) · Arrastra para mover'
         : (locked ? undefined : 'Arrastra para mover');
@@ -763,7 +788,8 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
   // y las líneas de enlace llegan exactamente a él.
   const labelClass = 'absolute left-1/2 top-full mt-1.5 -translate-x-1/2 flex flex-col items-center whitespace-nowrap pointer-events-none';
   const renderHost = (id) => {
-    const host = TOPOLOGY[id];
+    const host = topologyHosts[id];
+    if (!host) return null;
     const isTarget = isActive && targetLabel === id;
     const isBlockedAttacker = id === 'attacker' && blocked;
     const HostIcon = host.role === 'server' ? Server : host.role === 'pc' ? Monitor : ShieldAlert;
@@ -776,9 +802,11 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
           <div className={`cd-map-node-icon ${iconBox} rounded-lg flex items-center justify-center border-2 transition-colors ${isTarget || isBlockedAttacker ? 'bg-red-900/40 border-red-500' : `bg-gray-800 ${baseColor.split(' ')[0]}`}`}>
             <HostIcon size={iconSize} className={isTarget || isBlockedAttacker ? 'text-red-400' : baseColor.split(' ')[1]} />
           </div>
-          <div className="absolute -bottom-2 -right-2 w-5 h-5 rounded-full bg-gray-900 border border-gray-600 flex items-center justify-center" title="Abrir consola">
-            <Terminal size={10} className="text-green-400" />
-          </div>
+          {onHostClick && (
+            <div className="absolute -bottom-2 -right-2 w-5 h-5 rounded-full bg-gray-900 border border-gray-600 flex items-center justify-center" title="Abrir consola">
+              <Terminal size={10} className="text-green-400" />
+            </div>
+          )}
         </div>
         <div className={labelClass}>
           <span className="text-[10px] text-gray-300 font-mono">{host.label}</span>
@@ -795,7 +823,7 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
       className="relative w-full h-full transition-transform duration-150"
       style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
     >
-      {TOPOLOGY_SEGMENTS.map((segment, index) => (
+      {segments.map((segment, index) => (
         <div
           key={segment.id}
           className={`absolute left-[49%] right-[1%] rounded-lg border pointer-events-none ${isLight ? 'bg-white/55 border-slate-300' : 'bg-gray-900/35 border-gray-700/80'}`}
@@ -813,7 +841,7 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
           stroke={blocked ? '#ef4444' : isActive ? '#22c55e' : idleLink} strokeWidth="0.6"
           className={isActive ? 'flow-line-active' : ''}
         />
-        {TOPOLOGY_SEGMENTS.map((segment) => {
+        {segments.map((segment) => {
           const segmentActive = isActive && activeSegment?.id === segment.id;
           return (
             <g key={segment.id}>
@@ -861,7 +889,7 @@ function NetworkMap({ latestAlert, isActive, blocked, targetLabel, zoom, positio
         </div>
       </div>
 
-      {TOPOLOGY_SEGMENTS.flatMap((segment) => segment.hosts.map(renderHost))}
+      {segments.flatMap((segment) => segment.hosts.map(renderHost))}
 
       {/* Tooltip de flujo activo: sigue el punto medio del enlace attacker ↔ switch */}
       {isActive && latestAlert && (
@@ -2430,9 +2458,12 @@ export function MainApp() {
   const [totals, setTotals] = useState(null);             // { total, blocked } | null = endpoint aún no disponible
   const [health, setHealth] = useState(null);             // null hasta consultar el estado de servicios
   const hostOperationsAvailable = health?.host_operations ?? !SAME_ORIGIN;
+  const hostProvisioningAvailable = health?.host_provisioning === true;
 
   const [settings, setSettings] = useState(loadSettings);
   const [nodePositions, setNodePositions] = useState(loadPositions);
+  const [hostInventory, setHostInventory] = useState(STATIC_TOPOLOGY_HOSTS);
+  const [hostInventoryError, setHostInventoryError] = useState('');
   const [theme, setTheme] = useState(loadTheme);
   const isLight = theme === 'light';
 
@@ -2456,6 +2487,7 @@ export function MainApp() {
   const closeTerminal = useCallback(() => setTerminalHost(null), []);
   // Modal de limpieza del switch (clean-switch)
   const [cleanOpen, setCleanOpen] = useState(false);
+  const [addHostOpen, setAddHostOpen] = useState(false);
   // Navegación estilo Issabel (sin router: estado de vista)
   const [view, setView] = useState('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -2732,11 +2764,29 @@ export function MainApp() {
       }
     };
 
+    const fetchHosts = async () => {
+      try {
+        const data = await api('/api/hosts');
+        if (cancelled || !Array.isArray(data)) return;
+        setHostInventory((previous) => (
+          previous.length === data.length
+            && previous.every((host, index) => JSON.stringify(host) === JSON.stringify(data[index]))
+            ? previous
+            : data
+        ));
+        setHostInventoryError('');
+      } catch (error) {
+        if (cancelled || (error instanceof ApiError && error.status === 401)) return;
+        setHostInventoryError(error.message || 'No se pudo actualizar el inventario SDN.');
+      }
+    };
+
     const tick = () => {
       fetchAlerts();
       fetchSwitchStatus();
       fetchTotals();
       fetchHealth();
+      fetchHosts();
     };
 
     tick();
@@ -2795,7 +2845,8 @@ export function MainApp() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (cleanOpen) setCleanOpen(false);
+      if (addHostOpen) setAddHostOpen(false);
+      else if (cleanOpen) setCleanOpen(false);
       else if (selectedAlert) setSelectedAlert(null);
       else if (searchOpen) setSearchOpen(false);
       else if (notifOpen) closeNotifications();
@@ -2803,7 +2854,7 @@ export function MainApp() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cleanOpen, selectedAlert, searchOpen, notifOpen, closeNotifications, terminalHost]);
+  }, [addHostOpen, cleanOpen, selectedAlert, searchOpen, notifOpen, closeNotifications, terminalHost]);
 
   // --- Topología ---
 
@@ -2811,7 +2862,35 @@ export function MainApp() {
     setNodePositions((prev) => ({ ...prev, [id]: pos }));
   }, []);
 
-  const resetPositions = useCallback(() => setNodePositions({ ...DEFAULT_NODE_POSITIONS }), []);
+  const resetPositions = useCallback(
+    () => setNodePositions(defaultPositionsForHosts(hostInventory)),
+    [hostInventory],
+  );
+
+  const topologyHosts = useMemo(
+    () => Object.fromEntries(hostInventory.map((host) => [host.id, host])),
+    [hostInventory],
+  );
+  const topologySegments = useMemo(
+    () => TOPOLOGY_SEGMENTS.map((segment) => ({
+      ...segment,
+      hosts: [
+        ...segment.hosts,
+        ...hostInventory
+          .filter((host) => host.segment_id === segment.id && !segment.hosts.includes(host.id))
+          .map((host) => host.id),
+      ],
+    })),
+    [hostInventory],
+  );
+  const renderedNodePositions = useMemo(
+    () => ({ ...defaultPositionsForHosts(hostInventory), ...nodePositions }),
+    [hostInventory, nodePositions],
+  );
+  const topologyHostByIP = useMemo(
+    () => Object.fromEntries(hostInventory.flatMap((host) => (host.ips || [host.ip]).map((ip) => [ip, host.id]))),
+    [hostInventory],
+  );
 
   // --- Datos derivados ---
 
@@ -2843,8 +2922,8 @@ export function MainApp() {
   // Resalta el host cuya IP de víctima aparece en la alerta.
   const targetLabel = useMemo(() => {
     if (!latest) return null;
-    return TOPOLOGY_HOST_BY_IP[latest.victim_ip] || null;
-  }, [latest]);
+    return topologyHostByIP[latest.victim_ip] || null;
+  }, [latest, topologyHostByIP]);
 
   // Mezcla viva por tipo de ataque (todos los tipos, sin recorte a 6):
   // cuando aparece un tipo nuevo, nace su barra y los % se reequilibran solos.
@@ -3148,6 +3227,24 @@ export function MainApp() {
                           </button>
                         </>
                       )}
+                      {isAdmin && (
+                        <button
+                          onClick={() => setAddHostOpen(true)}
+                          disabled={!hostProvisioningAvailable}
+                          className="w-7 h-7 rounded bg-gray-900 border border-gray-700 flex items-center justify-center text-gray-400 hover:text-green-300 hover:border-green-600 disabled:pointer-events-none disabled:opacity-40"
+                          aria-label="Añadir equipo a la red SDN"
+                          title={hostProvisioningAvailable
+                            ? 'Añadir equipo Ubuntu a la red SDN'
+                            : 'Agente de aprovisionamiento desconectado; inicia el stack con ips_manager.sh start'}
+                        >
+                          <Plus size={14} />
+                        </button>
+                      )}
+                      {hostInventoryError && (
+                        <span className="hidden 2xl:inline max-w-40 truncate text-[9px] text-amber-400" role="status" title={hostInventoryError}>
+                          Inventario SDN no disponible
+                        </span>
+                      )}
                       <button
                         onClick={() => setSettings((p) => ({ ...p, topology: { ...p.topology, lockNodes: !p.topology.lockNodes } }))}
                         className={`w-7 h-7 rounded bg-gray-900 border flex items-center justify-center hover:text-gray-200 hover:border-gray-500 ${settings.topology.lockNodes ? 'border-blue-600 text-blue-400' : 'border-gray-700 text-gray-400'}`}
@@ -3188,7 +3285,9 @@ export function MainApp() {
                         blocked={blocked}
                         targetLabel={targetLabel}
                         zoom={zoom}
-                        positions={nodePositions}
+                        positions={renderedNodePositions}
+                        topologyHosts={topologyHosts}
+                        segments={topologySegments}
                         onMoveNode={moveNode}
                         locked={settings.topology.lockNodes}
                         isLight={isLight}
@@ -3516,6 +3615,18 @@ export function MainApp() {
           initialHost={terminalHost}
           backendUrl={backendBase}
           onClose={closeTerminal}
+        />
+      )}
+
+      {addHostOpen && isAdmin && (
+        <AddHostModal
+          api={api}
+          onClose={() => setAddHostOpen(false)}
+          onCreated={(host) => {
+            setHostInventory((previous) => [...previous.filter((item) => item.id !== host.id), host]);
+            setHostInventoryError('');
+            setAddHostOpen(false);
+          }}
         />
       )}
 

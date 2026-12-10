@@ -224,6 +224,55 @@ def main_test():
     r = c.put("/api/config", headers=h, json={})
     check("PUT vacío -> 400", r.status_code == 400)
 
+    print("== aprovisionamiento SDN ==")
+    original_host_agent_request = main.host_agent_request
+    original_host_agent_socket = main.HOST_AGENT_SOCKET
+    provisioned_hosts = []
+
+    async def fake_host_agent_request(method, path, payload=None):
+        if method == "GET" and path == "/hosts":
+            return list(provisioned_hosts)
+        if method == "POST" and path == "/hosts":
+            host = {
+                "id": payload["name"], "name": payload["name"], "label": payload["name"],
+                "ip": payload["ip"], "role": payload["role"], "os": payload["os"],
+                "segment_id": payload["segment_id"], "vlan": 20, "subnet": "192.168.20.0/24",
+                "segment": "Laboratorio 1", "status": "running",
+            }
+            provisioned_hosts.append(host)
+            return {"host": host}
+        raise AssertionError(f"Solicitud inesperada al agente: {method} {path}")
+
+    main.host_agent_request = fake_host_agent_request
+    main.HOST_AGENT_SOCKET = "/test/host-agent.sock"
+    try:
+        body = {
+            "name": "lab1pc3", "ip": "192.168.20.13",
+            "segment_id": "lab1", "role": "pc", "os": "ubuntu",
+        }
+        operator_headers = {"Authorization": f"Bearer {tok_op2}"}
+        r = c.post("/api/hosts", headers=operator_headers, json=body)
+        check("operador no puede crear hosts -> 403", r.status_code == 403)
+        r = c.post("/api/hosts", headers=h, json={**body, "ip": "192.168.20.11"})
+        check("IP estática duplicada -> 409", r.status_code == 409)
+        r = c.post("/api/hosts", headers=h, json=body)
+        check("admin aprovisiona host", r.status_code == 200 and r.json()["host"]["id"] == "lab1pc3", r.text[:150])
+        r = c.get("/api/hosts", headers=h)
+        check(
+            "inventario incluye host dinámico",
+            r.status_code == 200 and any(x["id"] == "lab1pc3" for x in r.json()),
+            r.text[:150],
+        )
+        r = c.post("/api/hosts", headers=h, json={**body, "ip": "192.168.20.14"})
+        check("nombre dinámico duplicado -> 409", r.status_code == 409)
+        r = c.post("/api/hosts", headers=h, json={**body, "name": "lab1pc4"})
+        check("IP dinámica duplicada -> 409", r.status_code == 409)
+        r = c.post("/api/hosts", headers=h, json={**body, "ip": "192.168.30.13"})
+        check("IP fuera del segmento -> 422", r.status_code == 422)
+    finally:
+        main.host_agent_request = original_host_agent_request
+        main.HOST_AGENT_SOCKET = original_host_agent_socket
+
     print("== clave de motor ==")
     main.ENGINE_API_KEY = "testkey"
     r = c.post("/api/alerts", json={"attack_type": "X", "confidence": 1.0,

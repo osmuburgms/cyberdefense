@@ -16,7 +16,7 @@ Desarrollado como Proyecto Integrador de la Facultad de Ingeniería en Electrici
 |------|-----------|-----------|
 | Percepción | Scapy (sniffer en el borde) | `ai/scripts/realtime_detector.py` |
 | Análisis | LightGBM (gradient boosting) | `ai/scripts/`, `ai/models/` |
-| Control | Ryu + Open vSwitch + VNX | `controller/`, `scenarios/datacenter_sdn.xml` |
+| Control | Ryu + Open vSwitch + VNX + agente restringido de hosts | `controller/`, `scenarios/datacenter_sdn.xml`, `backend/host_agent.py` |
 | Backend | FastAPI + MongoDB + Solana | `backend/main.py` |
 | Presentación | React + Vite + Tailwind + xterm.js | `frontend/` |
 
@@ -56,6 +56,8 @@ El arranque completo construye las imágenes que hagan falta, levanta la aplicac
 
 Ejecuta el gestor con tu usuario habitual y acceso a Docker, no como `root`. El gestor solicita `sudo` cuando necesita operar VNX u Open vSwitch. El escenario requiere el rootfs indicado en [datacenter_sdn.xml](scenarios/datacenter_sdn.xml); el instalador indica cómo obtenerlo si falta.
 
+El aprovisionamiento desde la topología usa un agente pequeño en el anfitrión, porque VNX/LXC y OVS no están dentro de Docker. `ips_manager.sh start` inicia el agente con privilegios del anfitrión y conecta el backend mediante un socket Unix privado en `docker/.runtime`. El backend sigue ejecutándose sin capacidades Linux adicionales y no recibe el socket de Docker ni acceso a una shell del anfitrión. `ips_manager.sh stop` detiene el agente después de bajar los servicios Docker; el escenario SDN se detiene por separado con `ips_manager.sh stop-sdn`.
+
 ### Arranques posteriores
 
 Después de haberlo detenido con los comandos de apagado de abajo, vuelve a la carpeta del repositorio y ejecuta:
@@ -72,7 +74,7 @@ Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detect
 ./ips_manager.sh start-core
 ```
 
-`start-sensor` inicia solo el detector; úsalo cuando VNX ya esté activo y existan las interfaces configuradas en `IPS_INTERFACES`. `start` equivale a preparar el núcleo, iniciar VNX y después iniciar el detector.
+`start-core` también deja disponible el agente del anfitrión, pero no inicia VNX; por eso todavía no se pueden crear equipos desde el dashboard hasta que el escenario SDN esté activo. `start-sensor` inicia solo el detector; úsalo cuando VNX ya esté activo y existan las interfaces configuradas en `IPS_INTERFACES`. `start` equivale a preparar el núcleo, iniciar VNX y después iniciar el detector.
 
 ### Verificación rápida
 
@@ -81,6 +83,12 @@ Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detect
 ```
 
 Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, MongoDB y Solana deben aparecer como conectados. Para comprobar una alerta, abre un evento y revisa que su registro de Solana tenga firma y estado confirmado. Una alerta sintética valida el recorrido de API, MongoDB, Solana y dashboard, pero no prueba por sí sola la detección de IA ni la mitigación SDN.
+
+### Añadir equipos a la topología
+
+Con el escenario VNX activo y una sesión de administrador, pulsa **Añadir equipo** en el panel de topología. El formulario permite definir el nombre, IPv4, segmento, tipo de equipo y sistema operativo (Ubuntu, el único rootfs disponible). Los segmentos actuales son **Servidores** (VLAN 10, `192.168.1.0/24`), **Lab 1** (VLAN 20, `192.168.20.0/24`) y **Lab 2** (VLAN 30, `192.168.30.0/24`). El backend y el agente rechazan nombres/IP duplicados y direcciones que no pertenezcan al segmento elegido.
+
+Al confirmar, VNX crea y conecta únicamente el nuevo LXC sin reiniciar los demás nodos. El inventario se guarda en `docker/.runtime/hosts.json` y el escenario generado en `docker/.runtime/datacenter_sdn.xml`; estos archivos son estado local, no se deben subir al repositorio. La topología vuelve a consultar el inventario y muestra el host en su segmento. Si el agente aparece desconectado, ejecuta `./ips_manager.sh start`; si el escenario no está iniciado, primero levanta VNX con el mismo comando.
 
 El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes locales del despliegue están en `docker/.env`; se crea con `./ips_manager.sh init-config`.
 
