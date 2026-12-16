@@ -23,6 +23,17 @@ HOST_SEGMENTS = {
 HOST_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 
 
+def segment_for_ip(ip: str) -> dict | None:
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    for segment in HOST_SEGMENTS.values():
+        if address in ipaddress.ip_network(segment["subnet"]):
+            return segment
+    return None
+
+
 def validate_host_data(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Se esperaba un objeto de host")

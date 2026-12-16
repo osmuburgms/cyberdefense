@@ -4,6 +4,7 @@ La configuración SMTP se lee del entorno para no guardar credenciales en
 MongoDB ni exponerlas al frontend. Las pruebas pueden inyectar SMTPSettings.
 """
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -14,6 +15,8 @@ import re
 import smtplib
 import ssl
 from zoneinfo import ZoneInfo
+
+from host_config import segment_for_ip
 
 
 @dataclass(frozen=True)
@@ -217,16 +220,24 @@ def recommendations_for(attack_type: str) -> tuple[str, list[str], list[str]]:
     return impact, recommendations, commands
 
 
-def build_security_email(alert: dict, *, simulated: bool = False) -> tuple[str, str, str]:
-    attack_type = str(alert.get("attack_type") or "Amenaza detectada")
+def build_security_email(
+    alert: dict, *, simulated: bool = False, victim_name: str | None = None,
+) -> tuple[str, str, str]:
+    attack_type = " ".join(str(alert.get("attack_type") or "").split()) or "Amenaza detectada"
     confidence = alert.get("confidence", 0)
     severity, severity_color = severity_for(confidence)
     attacker = str(alert.get("attacker_ip") or "No disponible")
     victim = str(alert.get("victim_ip") or "No disponible")
-    port = alert.get("victim_port", "—")
+    port = alert.get("victim_port") or "—"
     action = str(alert.get("action_taken") or "Sin acción informada")
     timestamp = _local_timestamp(alert.get("timestamp"))
-    victim_asset = _asset_label(victim)
+    event_id = alert.get("_id", "—")
+    victim_asset = victim_name or _asset_label(victim)
+    segment = segment_for_ip(victim)
+    subnet = (
+        f"{segment['subnet']} · {segment['label']} · VLAN {segment['vlan']}"
+        if segment else "Fuera de las subredes configuradas o desconocida"
+    )
     blocked = _is_block_action(action)
     impact, recommendations, commands = recommendations_for(attack_type)
 
@@ -256,7 +267,8 @@ def build_security_email(alert: dict, *, simulated: bool = False) -> tuple[str, 
         f"Severidad: {severity} | Confianza del detector: {float(confidence or 0):.1f}%\n\n"
         f"RESUMEN\nTipo: {attack_type}\nFecha y hora (Ecuador): {timestamp}\n"
         f"Origen: {attacker} ({_asset_label(attacker)})\n"
-        f"Destino: {victim} ({victim_asset}), puerto {port}\nAcción reportada: {action}\n\n"
+        f"Destino: {victim} ({victim_asset}), puerto {port}\nSubred del destino: {subnet}\n"
+        f"Acción reportada: {action}\nID de alerta: {event_id}\n\n"
         f"AFECTACIÓN OBSERVADA\n{impact}\n\n"
         f"MITIGACIÓN\n{mitigation}\n\n"
         f"RECOMENDACIONES PARA SOPORTE\n{recommendations_text}\n\n"
@@ -295,7 +307,9 @@ def build_security_email(alert: dict, *, simulated: bool = False) -> tuple[str, 
         <tr><td style="padding:8px 0;color:#718197;width:155px;">Fecha (Ecuador)</td><td style="padding:8px 0;color:#17263a;">{safe(timestamp)}</td></tr>
         <tr><td style="padding:8px 0;color:#718197;">Origen</td><td style="padding:8px 0;color:#17263a;">{safe(attacker)} · {safe(_asset_label(attacker))}</td></tr>
         <tr><td style="padding:8px 0;color:#718197;">Destino / activo</td><td style="padding:8px 0;color:#17263a;">{safe(victim)} · {safe(victim_asset)} · puerto {safe(port)}</td></tr>
+        <tr><td style="padding:8px 0;color:#718197;">Subred del destino</td><td style="padding:8px 0;color:#17263a;">{safe(subnet)}</td></tr>
         <tr><td style="padding:8px 0;color:#718197;">Acción reportada</td><td style="padding:8px 0;color:#17263a;">{safe(action)}</td></tr>
+        <tr><td style="padding:8px 0;color:#718197;">ID de alerta</td><td style="padding:8px 0;color:#17263a;">{safe(event_id)}</td></tr>
       </table>
       <h2 style="margin:22px 0 8px;font-size:15px;color:#14263a;">Afectación observada</h2>
       <p style="margin:0;color:#40546b;font-size:13px;line-height:1.65;">{safe(impact)}</p>
@@ -314,31 +328,40 @@ def build_security_email(alert: dict, *, simulated: bool = False) -> tuple[str, 
     return subject, plain, html_body
 
 
-def send_email(settings: SMTPSettings, recipient: str, subject: str, plain: str, html_body: str) -> None:
+def send_email(
+    settings: SMTPSettings, recipients: str | list[str], subject: str, plain: str, html_body: str,
+) -> list[str]:
+    """Envía un mensaje y devuelve las direcciones que aceptó el relay."""
     if not settings.configured:
         missing = ", ".join(settings.missing_fields)
         raise RuntimeError(f"SMTP no está configurado: {missing}")
 
+    addresses = [recipients] if isinstance(recipients, str) else recipients
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = formataddr((settings.sender_name or "CyberDefense AI", settings.sender_email))
-    message["To"] = recipient
+    message["To"] = ", ".join(addresses)
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=settings.sender_email.partition("@")[2] or None)
     message.set_content(plain)
     message.add_alternative(html_body, subtype="html")
 
     context = ssl.create_default_context()
-    if settings.use_ssl:
-        with smtplib.SMTP_SSL(settings.host, settings.port, timeout=settings.timeout, context=context) as server:
-            server.login(settings.username, settings.password)
-            server.send_message(message)
-        return
-
-    with smtplib.SMTP(settings.host, settings.port, timeout=settings.timeout) as server:
+    server = (
+        smtplib.SMTP_SSL(settings.host, settings.port, timeout=settings.timeout, context=context)
+        if settings.use_ssl else
+        smtplib.SMTP(settings.host, settings.port, timeout=settings.timeout)
+    )
+    try:
         server.ehlo()
         if settings.starttls:
             server.starttls(context=context)
             server.ehlo()
         server.login(settings.username, settings.password)
-        server.send_message(message)
+        rejected = server.send_message(message, to_addrs=addresses)
+        return [address for address in addresses if address not in rejected]
+    finally:
+        # Si el relay ya aceptó DATA, un fallo al cerrar no cambia el resultado.
+        with suppress(smtplib.SMTPException, OSError):
+            server.quit()
+        server.close()

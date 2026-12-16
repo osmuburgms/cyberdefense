@@ -116,7 +116,7 @@ ping -c 3 -W 1 192.168.1.10
 
 Sal de la consola con `exit`. El nodo `attacker` también tiene una interfaz conectada a `virbr0`; no asumas que el tráfico que origine puede alcanzar únicamente los nodos de laboratorio. Verifica el aislamiento y las rutas antes de hacer cualquier prueba de red.
 
-No ejecutes desde este nodo PortScan, ARP spoofing, DoS ni intentos de fuerza bruta. Pueden afectar servicios o equipos ajenos, y el escenario incluye conectividad externa potencial. Para comprobar que una alerta recorre API → MongoDB → Solana → dashboard, envía un evento sintético desde el anfitrión (no genera tráfico de ataque):
+No ejecutes desde este nodo PortScan, ARP spoofing, DoS ni intentos de fuerza bruta. Pueden afectar servicios o equipos ajenos, y el escenario incluye conectividad externa potencial. Para comprobar que una alerta recorre API → MongoDB → Solana → dashboard, envía un evento sintético desde el anfitrión (no genera tráfico de ataque). Si el correo está habilitado, configura primero destinatarios de prueba en el [módulo de notificaciones](#notificaciones-por-correo).
 
 ```bash
 curl -fsS \
@@ -125,7 +125,7 @@ curl -fsS \
   http://127.0.0.1:8001/api/alerts
 ```
 
-La respuesta confirma que el backend aceptó el evento; luego revisa en el dashboard que se haya guardado y que su estado de Solana llegue a **CONFIRMADA**. Esta prueba **no verifica la detección del modelo** ni que el tráfico se haya clasificado como ataque: solo valida el procesamiento de una alerta ya formada. Para evaluar el detector, usa capturas de tráfico autorizadas o un entorno de ciberseguridad aislado y aprobado; no lances tráfico ofensivo contra redes públicas o sistemas de terceros.
+La respuesta confirma que el backend aceptó el evento. Luego revisa en el dashboard que se haya guardado y, si la auditoría está habilitada, que su estado de Solana llegue a **CONFIRMADA**. Esta prueba **no verifica la detección del modelo** ni que el tráfico se haya clasificado como ataque: solo valida el procesamiento de una alerta ya formada. Para evaluar el detector, usa capturas de tráfico autorizadas o un entorno de ciberseguridad aislado y aprobado; no lances tráfico ofensivo contra redes públicas o sistemas de terceros.
 
 ### Apagado completo y conservación de datos
 
@@ -211,11 +211,15 @@ Roles implementados:
 
 ### Notificaciones por correo
 
-El backend envía alertas al correo registrado de cada cuenta **activa** con rol `operator` o `admin`. El administrador asigna las direcciones en *Usuarios*; los correos duplicados se deduplican y se puede definir un umbral mínimo de severidad.
+FastAPI guarda cada detección en MongoDB y envía en segundo plano un mensaje a `osmuburg@espol.edu.ec` y `nfazu@espol.edu.ec` a través del relay SMTP. El mensaje describe la detección que abrió el grupo e incluye hora, severidad, confianza, IP de origen, equipo e IP de destino, subred y VLAN si se conocen, puerto, acción reportada e ID de la alerta.
 
-El relay SMTP y sus credenciales se configuran localmente en `backend/.env`, generado por `./ips_manager.sh init-config`. La carta de compromiso asigna al cliente la provisión del relay y de sus destinatarios autorizados. Deja los campos vacíos si no tienes un relay autorizado. No guardes estas credenciales en MongoDB ni en el frontend. Tras completar la configuración, reinicia el backend.
+Las detecciones se agrupan por tipo de ataque aunque varíen el equipo, el puerto o la acción. Tras `EMAIL_DEDUP_SECONDS` segundos sin nuevas detecciones de ese tipo, la siguiente genera otro aviso. El valor predeterminado es 60 segundos. Todas las detecciones quedan en **Eventos y análisis**, donde se puede revisar el estado de correo de cada evento. El estado de envío refleja la aceptación por el relay SMTP. La recepción se comprueba en las bandejas de correo.
 
-Desde *Usuarios* se puede enviar una prueba a una cuenta seleccionada. La prueba usa datos sintéticos identificados como **PRUEBA SIMULADA**; no inserta una alerta, no genera tráfico y no modifica la red.
+1. Ejecuta `./ips_manager.sh init-config` si aún no existe `backend/.env`. Completa `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` y `SMTP_FROM_EMAIL` con los datos del relay autorizado. Para STARTTLS, normalmente en el puerto 587, usa `SMTP_USE_SSL=false` y `SMTP_STARTTLS=true`. Para TLS implícito, normalmente en el puerto 465, usa `SMTP_USE_SSL=true` y `SMTP_STARTTLS=false`. Para un relay local de pruebas sin TLS, configura ambos en `false` y usa el puerto del relay. En los tres modos se requiere autenticación.
+2. Para comprobar el correo, escribe las direcciones de prueba acordadas en `EMAIL_RECIPIENTS`, separadas por comas. Conserva `EMAIL_MIN_SEVERITY=BAJA` para incluir el evento sintético del README. Ejecuta `./ips_manager.sh start-core` para construir y desplegar la versión actualizada. Para cambios posteriores en `backend/.env`, ejecuta `./ips_manager.sh restart-backend`.
+3. Entra como administrador y usa la prueba de correo de grupo en **Usuarios**. Comprueba en las bandejas de prueba la llegada del mensaje **PRUEBA SIMULADA**. La prueba de una cuenta sigue disponible desde la fila de ese usuario. Ambas pruebas usan datos sintéticos sin registrar una alerta ni modificar la red.
+4. Con el grupo de prueba activo, ejecuta dos veces en menos de 60 segundos el [envío de evento sintético](#acceso-al-host-attacker-y-pruebas-seguras), o ajusta el plazo al valor de `EMAIL_DEDUP_SECONDS`. Comprueba que aparezcan dos alertas en el panel y llegue un solo aviso a cada bandeja. Puedes consultar `./ips_manager.sh logs-backend` para ver el resultado del envío y la detección repetida.
+5. Restablece `EMAIL_RECIPIENTS=osmuburg@espol.edu.ec,nfazu@espol.edu.ec` y ejecuta `./ips_manager.sh restart-backend`. Si omites la variable se usa esa misma lista. Para obtener los destinatarios desde MongoDB, define `EMAIL_RECIPIENTS=` y asigna el correo a las cuentas activas con rol `operator` o `admin` en **Usuarios**.
 
 ---
 
@@ -229,7 +233,7 @@ Desde *Usuarios* se puede enviar una prueba a una cuenta seleccionada. La prueba
 | GET / POST | `/api/users` | GET: admin · POST: admin |
 | PATCH / DELETE | `/api/users/{username}` | admin |
 | GET | `/api/notifications/email/status` | admin |
-| POST | `/api/notifications/email/test` | admin · cuerpo: `{"username":"..."}` |
+| POST | `/api/notifications/email/test` | admin · `{}` para el grupo, `{"username":"..."}` para una cuenta |
 | GET / PUT | `/api/config` | GET: todos · PUT: admin |
 | GET | `/api/alerts`, `/api/alerts/count` | JWT |
 | POST | `/api/alerts` | JWT o `X-API-Key` |

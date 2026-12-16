@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 from solana.rpc.async_api import AsyncClient
@@ -35,7 +36,7 @@ import termios
 import uuid
 from datetime import datetime, timezone, timedelta
 
-from host_config import HOST_SEGMENTS, validate_host_data
+from host_config import HOST_SEGMENTS, segment_for_ip, validate_host_data
 from settings import BACKEND_DIR, MONGO_URL, env_or_file
 
 from notifications import (  # noqa: E402
@@ -176,7 +177,7 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock.connect(self.socket_path)
 
 
-def _host_agent_request_sync(method: str, path: str, payload: dict | None = None):
+def _host_agent_request_sync(method: str, path: str, payload: dict | None = None, *, timeout: float = 120):
     if not HOST_AGENT_SOCKET:
         raise HostAgentError(503, "El agente de aprovisionamiento no está configurado")
     if not ENGINE_API_KEY:
@@ -187,7 +188,7 @@ def _host_agent_request_sync(method: str, path: str, payload: dict | None = None
     if payload is not None:
         headers["Content-Type"] = "application/json"
         body = json.dumps(payload).encode("utf-8")
-    connection = UnixHTTPConnection(HOST_AGENT_SOCKET)
+    connection = UnixHTTPConnection(HOST_AGENT_SOCKET, timeout=timeout)
     try:
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
@@ -209,8 +210,8 @@ def _host_agent_request_sync(method: str, path: str, payload: dict | None = None
     return data
 
 
-async def host_agent_request(method: str, path: str, payload: dict | None = None):
-    return await asyncio.to_thread(_host_agent_request_sync, method, path, payload)
+async def host_agent_request(method: str, path: str, payload: dict | None = None, *, timeout: float = 120):
+    return await asyncio.to_thread(_host_agent_request_sync, method, path, payload, timeout=timeout)
 
 
 def hash_password(plain: str) -> str:
@@ -352,10 +353,11 @@ class UserUpdateModel(BaseModel):
 
 
 class EmailTestModel(BaseModel):
-    username: str
+    username: str | None = None
 
 
 EMAIL_SEVERITY_ORDER = {"BAJA": 1, "MEDIA": 2, "ALTA": 3, "CRÍTICA": 4, "CRITICA": 4}
+DEFAULT_EMAIL_RECIPIENTS = "osmuburg@espol.edu.ec,nfazu@espol.edu.ec"
 _email_dedup_index_ready = False
 
 
@@ -372,7 +374,15 @@ def _email_dedup_window() -> int:
     return max(10, min(3600, value))
 
 
-async def _notification_recipients() -> list[dict]:
+async def _notification_recipients() -> tuple[str, list[dict]]:
+    configured_addresses = os.getenv("EMAIL_RECIPIENTS", DEFAULT_EMAIL_RECIPIENTS).strip()
+    if configured_addresses:
+        try:
+            addresses = dict.fromkeys(_normalize_email(value) for value in configured_addresses.split(","))
+        except HTTPException as error:
+            raise HTTPException(status_code=503, detail="Revisa las direcciones de EMAIL_RECIPIENTS") from error
+        return "configured", [{"email": address} for address in addresses if address]
+
     recipients = []
     seen_addresses = set()
     async for doc in users_collection.find({"role": {"$in": list(VALID_ROLES)}}).sort("_id", 1):
@@ -391,45 +401,33 @@ async def _notification_recipients() -> list[dict]:
             "role": doc.get("role", "operator"),
             "email": email,
         })
-    return recipients
+    return "users", recipients
 
 
 async def _claim_email_notification(alert: dict) -> bool:
-    """Evita más de un correo por patrón idéntico dentro de una ventana corta.
-
-    Las alertas repetidas siguen guardándose y apareciendo en el panel; solo se
-    agrupa el correo. El _id de MongoDB garantiza la exclusión entre procesos.
-    """
+    """Abre un grupo de correo solo después de un intervalo sin el mismo tipo de ataque."""
     global _email_dedup_index_ready
-    seconds = _email_dedup_window()
+    if not _email_dedup_index_ready:
+        await email_dedup_collection.create_index("expires_at", expireAfterSeconds=0)
+        _email_dedup_index_ready = True
+
+    kind = re.sub(r"[\W_]+", " ", alert["attack_type"].casefold()).strip()
+    dedup_id = hashlib.sha256(f"attack-type|{kind}".encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=_email_dedup_window())
+    query = {"_id": dedup_id}
+    # El estado previo decide quién envía. Cada detección prolonga el grupo.
+    update = {"$max": {"expires_at": expires_at}}
     try:
-        stamp = datetime.fromisoformat(str(alert.get("timestamp", "")).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-    except Exception:
-        stamp = datetime.now(timezone.utc)
-    bucket = int(stamp.timestamp() // seconds)
-    fingerprint = "|".join(str(alert.get(k, "")).strip().lower() for k in (
-        "attack_type", "attacker_ip", "victim_ip", "victim_port", "action_taken",
-    ))
-    dedup_id = hashlib.sha256(f"{fingerprint}|{bucket}".encode("utf-8")).hexdigest()
-    try:
-        if not _email_dedup_index_ready:
-            await email_dedup_collection.create_index("expires_at", expireAfterSeconds=0)
-            _email_dedup_index_ready = True
-        await email_dedup_collection.insert_one({
-            "_id": dedup_id,
-            "expires_at": datetime.now(timezone.utc) + timedelta(seconds=seconds * 2),
-        })
-        return True
+        previous = await email_dedup_collection.find_one_and_update(
+            query, update, upsert=True, return_document=ReturnDocument.BEFORE,
+        )
     except DuplicateKeyError:
-        return False
-    except Exception as exc:
-        # Si el índice TTL no está disponible en una colección de prueba, se
-        # mantiene el envío para no perder una alerta por un fallo secundario.
-        if not _email_dedup_index_ready:
-            print(f"⚠️ [EMAIL] No se pudo preparar la deduplicación ({type(exc).__name__}); se continúa con el envío.")
-        return True
+        # Otra solicitud pudo crear la clave mientras se hacía el primer upsert.
+        previous = await email_dedup_collection.find_one_and_update(
+            query, update, upsert=True, return_document=ReturnDocument.BEFORE,
+        )
+    return previous is None or previous["expires_at"].replace(tzinfo=timezone.utc) <= now
 
 
 async def _set_email_delivery_status(alert_id, status: dict):
@@ -440,6 +438,23 @@ async def _set_email_delivery_status(alert_id, status: dict):
         )
     except Exception as exc:
         print(f"⚠️ [EMAIL] No se pudo guardar el estado del correo ({type(exc).__name__}).")
+
+
+async def _alert_victim_name(ip: str) -> str | None:
+    for name, info in ALLOWED_HOSTS.items():
+        if ip in info.get("ips", [info["ip"]]):
+            return name
+    if not HOST_AGENT_SOCKET or not segment_for_ip(ip):
+        return None
+    try:
+        hosts = await host_agent_request("GET", "/hosts", timeout=2)
+    except HostAgentError:
+        return None
+    if isinstance(hosts, list):
+        for host in hosts:
+            if isinstance(host, dict) and host.get("ip") == ip:
+                return host.get("name")
+    return None
 
 
 async def _send_alert_email(alert_id, alert: dict):
@@ -453,13 +468,13 @@ async def _send_alert_email(alert_id, alert: dict):
             print("ℹ️ [EMAIL] Alerta registrada en el panel; SMTP no está configurado.")
             return
 
-        recipients = await _notification_recipients()
+        _, recipients = await _notification_recipients()
         if not recipients:
             await _set_email_delivery_status(alert_id, {
                 "status": "no_recipients",
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             })
-            print("ℹ️ [EMAIL] No hay cuentas activas con correo registrado.")
+            print("ℹ️ [EMAIL] No hay destinatarios para la alerta.")
             return
 
         severity, _ = severity_for(alert.get("confidence"))
@@ -479,16 +494,12 @@ async def _send_alert_email(alert_id, alert: dict):
             print("ℹ️ [EMAIL] Correo duplicado omitido dentro de la ventana configurada.")
             return
 
-        subject, plain, html_body = build_security_email(alert)
-        sent = 0
-        for recipient in recipients:
-            try:
-                await asyncio.to_thread(send_email, settings, recipient["email"], subject, plain, html_body)
-                sent += 1
-            except Exception as exc:
-                print(f"❌ [EMAIL] Falló el envío para '{recipient['username']}' ({type(exc).__name__}).")
-
-        status = "sent" if sent == len(recipients) else "partial" if sent else "failed"
+        victim_name = await _alert_victim_name(alert["victim_ip"])
+        subject, plain, html_body = build_security_email(alert, victim_name=victim_name)
+        addresses = [recipient["email"] for recipient in recipients]
+        accepted = await asyncio.to_thread(send_email, settings, addresses, subject, plain, html_body)
+        sent = len(accepted)
+        status = "sent" if sent == len(addresses) else "partial"
         await _set_email_delivery_status(alert_id, {
             "status": status,
             "sent_count": sent,
@@ -571,13 +582,14 @@ async def list_users(_admin: dict = Depends(require_admin)):
 @app.get("/api/notifications/email/status")
 async def email_notification_status(_admin: dict = Depends(require_admin)):
     config = email_configuration_status(load_smtp_settings())
-    recipients = await _notification_recipients()
+    recipient_mode, recipients = await _notification_recipients()
     return {
         "smtp_configured": config["configured"],
         "sender": config["sender"],
         "missing_config": config["missing"],
         "minimum_severity": _email_minimum_severity(),
         "dedup_seconds": _email_dedup_window(),
+        "recipient_mode": recipient_mode,
         "recipient_count": len(recipients),
         "recipients": recipients,
     }
@@ -585,14 +597,21 @@ async def email_notification_status(_admin: dict = Depends(require_admin)):
 
 @app.post("/api/notifications/email/test")
 async def send_simulated_email_test(body: EmailTestModel, _admin: dict = Depends(require_admin)):
-    recipient = await users_collection.find_one({"_id": body.username.strip()})
-    if not recipient:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    if not recipient.get("active", True):
-        raise HTTPException(status_code=400, detail="La cuenta está inactiva")
-    email = _normalize_email(recipient.get("email"))
-    if not email:
-        raise HTTPException(status_code=400, detail="Registra un correo para esta cuenta antes de probar")
+    if body.username is None:
+        _, recipients = await _notification_recipients()
+        addresses = [entry["email"] for entry in recipients]
+        if not addresses:
+            raise HTTPException(status_code=400, detail="Configura destinatarios para probar el correo")
+    else:
+        recipient = await users_collection.find_one({"_id": body.username.strip()})
+        if not recipient:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+        if not recipient.get("active", True):
+            raise HTTPException(status_code=400, detail="La cuenta está inactiva")
+        email = _normalize_email(recipient.get("email"))
+        if not email:
+            raise HTTPException(status_code=400, detail="Registra un correo para esta cuenta antes de probar")
+        addresses = [email]
 
     settings = load_smtp_settings()
     if not settings.configured:
@@ -612,11 +631,17 @@ async def send_simulated_email_test(body: EmailTestModel, _admin: dict = Depends
     }
     subject, plain, html_body = build_security_email(simulated_alert, simulated=True)
     try:
-        await asyncio.to_thread(send_email, settings, email, subject, plain, html_body)
+        accepted = await asyncio.to_thread(send_email, settings, addresses, subject, plain, html_body)
     except Exception as exc:
-        print(f"❌ [EMAIL] Falló la prueba simulada para '{recipient['_id']}' ({type(exc).__name__}).")
+        print(f"❌ [EMAIL] Falló la prueba simulada ({type(exc).__name__}).")
         raise HTTPException(status_code=502, detail="No se pudo enviar el correo de prueba; revisa SMTP y los logs del backend")
-    return {"status": "sent", "username": recipient["_id"], "to": email, "simulated": True}
+    if body.username is not None:
+        return {"status": "sent", "username": recipient["_id"], "to": email, "simulated": True}
+    return {
+        "status": "sent" if len(accepted) == len(addresses) else "partial",
+        "recipients": accepted,
+        "simulated": True,
+    }
 
 
 @app.post("/api/users")

@@ -958,7 +958,7 @@ function EventRow({ alert, onClick }) {
     partial: ['Correo enviado parcialmente', 'text-yellow-400'],
     failed: ['Falló el correo', 'text-red-400'],
     not_configured: ['SMTP sin configurar', 'text-gray-500'],
-    no_recipients: ['Sin destinatarios activos', 'text-gray-500'],
+    no_recipients: ['Sin destinatarios de correo', 'text-gray-500'],
     below_threshold: ['Debajo del umbral de correo', 'text-gray-500'],
     suppressed_duplicate: ['Correo repetido omitido', 'text-gray-500'],
   };
@@ -1941,7 +1941,7 @@ function UsersPage({ api }) {
   const [busy, setBusy] = useState(false);
   const [editPw, setEditPw] = useState({}); // username -> draft de nueva clave
   const [emailDrafts, setEmailDrafts] = useState({});
-  const [emailTestBusy, setEmailTestBusy] = useState('');
+  const [emailTestBusy, setEmailTestBusy] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -1993,16 +1993,19 @@ function UsersPage({ api }) {
     }
   };
 
-  const sendEmailTest = async (username) => {
+  const sendEmailTest = async (username = '') => {
     setEmailTestBusy(username);
     setError('');
     try {
-      const result = await api('/api/notifications/email/test', { method: 'POST', body: { username } });
-      flash(`Correo simulado enviado a ${result.to}.`);
+      const result = await api('/api/notifications/email/test', { method: 'POST', body: username ? { username } : {} });
+      const recipients = username ? result.to : result.recipients.join(', ');
+      flash(result.status === 'partial'
+        ? `Envío parcial. SMTP aceptó la prueba para ${recipients}.`
+        : `Correo simulado enviado a ${recipients}.`);
     } catch (err) {
       setError(err.message || 'No se pudo enviar la prueba');
     } finally {
-      setEmailTestBusy('');
+      setEmailTestBusy(null);
     }
   };
 
@@ -2022,20 +2025,39 @@ function UsersPage({ api }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {error && <p role="alert" className="text-xs text-red-400 font-mono bg-red-900/20 border border-red-800 rounded px-2.5 py-2">{error}</p>}
+      {notice && <p role="status" className="text-xs text-green-400 font-mono bg-green-900/20 border border-green-800 rounded px-2.5 py-2">{notice}</p>}
       <Panel title="Notificaciones por correo" subtitle="grupo de soporte">
         <div className="flex flex-wrap items-center gap-3 mb-3">
           <span className={`inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-2.5 py-1 rounded-full border ${emailStatus?.smtp_configured ? 'border-green-700 bg-green-900/30 text-green-400' : 'border-yellow-700 bg-yellow-900/30 text-yellow-400'}`}>
             <Mail size={12} /> {emailStatus?.smtp_configured ? 'SMTP listo' : 'SMTP pendiente de configuración'}
           </span>
           <span className="text-[11px] text-gray-500">
-            {emailStatus ? `${emailStatus.recipient_count} destinatario${emailStatus.recipient_count === 1 ? '' : 's'} activo${emailStatus.recipient_count === 1 ? '' : 's'}` : 'Cargando estado…'}
+            {emailStatus ? `${emailStatus.recipient_count} destinatario${emailStatus.recipient_count === 1 ? '' : 's'}` : 'Cargando estado…'}
           </span>
           {emailStatus?.smtp_configured && <span className="text-[10px] text-gray-500 font-mono">Remitente: {emailStatus.sender}</span>}
         </div>
+        {emailStatus?.recipient_mode === 'configured' && emailStatus.recipient_count > 0 && (
+          <ul aria-label="Destinatarios de alertas" className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-200 font-mono">
+            {emailStatus.recipients.map(({ email }) => <li key={email} className="break-all">{email}</li>)}
+          </ul>
+        )}
+        {emailStatus?.recipient_mode === 'users' && (
+          <p className="mb-1 text-[11px] text-gray-400">
+            El grupo usa los correos guardados de las cuentas activas de soporte y administración.
+          </p>
+        )}
         <p className="text-[11px] text-gray-400 leading-relaxed">
-          Las alertas se envían a todas las cuentas activas con rol <span className="font-mono text-gray-200">operator</span> (soporte) o <span className="font-mono text-gray-200">admin</span> que tengan un correo guardado.
-          Umbral mínimo: <span className="font-mono text-gray-200">{emailStatus?.minimum_severity || 'BAJA'}</span>. Se agrupan correos repetidos durante {emailStatus?.dedup_seconds || 60} segundos; cada evento permanece en el panel.
+          La severidad mínima es <span className="font-mono text-gray-200">{emailStatus?.minimum_severity || 'BAJA'}</span>. Un mismo tipo de ataque vuelve a generar un aviso tras {emailStatus?.dedup_seconds || 60} segundos sin nuevas detecciones de ese tipo. Todos los eventos quedan en el panel.
         </p>
+        <button
+          type="button"
+          onClick={() => sendEmailTest()}
+          disabled={!emailStatus?.smtp_configured || !emailStatus.recipient_count || emailTestBusy !== null}
+          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded border border-gray-700 text-gray-300 hover:border-green-600 hover:text-green-300 disabled:opacity-40 disabled:pointer-events-none"
+        >
+          <Send size={12} /> {emailTestBusy === '' ? 'Enviando…' : 'Enviar prueba al grupo'}
+        </button>
         {!emailStatus?.smtp_configured && (
           <p className="mt-2 text-[10px] text-yellow-400/90 leading-relaxed">
             Configura el servidor aprobado en <span className="font-mono">backend/.env</span> con <span className="font-mono">SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD y SMTP_FROM_EMAIL</span>, y reinicia el backend. Las credenciales no se guardan en MongoDB ni se muestran aquí.
@@ -2044,8 +2066,6 @@ function UsersPage({ api }) {
       </Panel>
 
       <Panel title="Usuarios del sistema" subtitle="roles y acceso">
-        {error && <p className="text-xs text-red-400 font-mono bg-red-900/20 border border-red-800 rounded px-2.5 py-2 mb-3">{error}</p>}
-        {notice && <p className="text-xs text-green-400 font-mono bg-green-900/20 border border-green-800 rounded px-2.5 py-2 mb-3">{notice}</p>}
         {users === null ? (
           <p className="text-xs text-gray-500 font-mono">Cargando usuarios…</p>
         ) : (
@@ -2087,7 +2107,7 @@ function UsersPage({ api }) {
                         <button
                           type="button"
                           onClick={() => sendEmailTest(u.username)}
-                          disabled={!emailStatus?.smtp_configured || !u.email || !u.active || !!emailTestBusy}
+                          disabled={!emailStatus?.smtp_configured || !u.email || !u.active || emailTestBusy !== null}
                           className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1.5 rounded border border-gray-700 text-gray-300 hover:border-green-600 hover:text-green-300 disabled:opacity-40 disabled:pointer-events-none"
                           title={emailStatus?.smtp_configured ? `Enviar prueba simulada a ${u.email || 'este usuario'}` : 'Configura SMTP para enviar la prueba'}
                         >

@@ -77,8 +77,11 @@ SMTP_USE_SSL=false
 SMTP_STARTTLS=true
 SMTP_TIMEOUT=15
 
+# Destinatarios separados por comas. Vacío usa las cuentas activas con correo.
+EMAIL_RECIPIENTS=osmuburg@espol.edu.ec,nfazu@espol.edu.ec
 # BAJA, MEDIA, ALTA o CRÍTICA.
 EMAIL_MIN_SEVERITY=BAJA
+# Segundos sin nuevas detecciones del mismo tipo para abrir otro grupo.
 EMAIL_DEDUP_SECONDS=60
 EMAIL_SUBJECT_PREFIX=[CyberDefense AI]
 ENV
