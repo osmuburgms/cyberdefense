@@ -65,7 +65,7 @@
 <rect x="119.0" y="176" width="262" height="60" rx="7" fill="#ffffff" stroke="#48566a" stroke-width="1.2"/>
 <rect x="119.0" y="176" width="262" height="60" rx="7" fill="#faecd2" stroke="#48566a" stroke-width="1.2"/>
 <text x="250" y="202" font-size="15" font-weight="normal" font-style="normal" text-anchor="middle" fill="#26323f">Agrupa por flujo (5-tupla)</text>
-<text x="250" y="224" font-size="15" font-weight="normal" font-style="normal" text-anchor="middle" fill="#26323f">y extrae 78 características</text>
+<text x="250" y="224" font-size="15" font-weight="normal" font-style="normal" text-anchor="middle" fill="#26323f">y extrae 77 características</text>
 <circle cx="101.0" cy="206.0" r="13" fill="#48566a"/>
 <text x="101.0" y="211.0" font-size="15" font-weight="bold" font-style="normal" text-anchor="middle" fill="#ffffff">2</text>
 <rect x="122.0" y="260" width="262" height="82" rx="7" fill="#1b2533" opacity="0.10"/>

@@ -190,7 +190,7 @@ def fig_secuencia():
             s.num(xc - w / 2 - 18, y + h / 2, n)
 
     m(tr, ia, 150, "paquetes", 1, col=BLUE_L)
-    note(ia, 176, 262, ["Agrupa por flujo (5-tupla)", "y extrae 78 características"], n=2)
+    note(ia, 176, 262, ["Agrupa por flujo (5-tupla)", "y extrae 77 características"], n=2)
     note(ia, 256, 262, ["LightGBM → clase + confianza", "Alerta si clase ≠ BENIGN", "y confianza ≥ umbral"], n=3)
     m(ia, ry, 385, "POST /ips/block", 4, col=GREEN_L)
     note(ry, 405, 236, ["FlowMod: DROP", "ipv4_src · prioridad 100"], tone="rose")
@@ -273,7 +273,7 @@ def fig_ia():
     cajas = [
         ("1", "Fuentes de datos", "db", "blue", ["CIC-IDS2017 (8 archivos CSV)", "CIC-IDS2018, solo refuerzo de:", "Bot, Infiltration, XSS,", "SQL Injection"]),
         ("2", "Limpieza", "funnel", "blue", ["Elimina la clase Heartbleed", "Quita la columna duplicada", "(Fwd Header Length.1)", "Normaliza etiquetas y nombres", "NaN/Inf → 0 si duración = 0"]),
-        ("3", "Integración", "merge", "blue", ["Homologa las columnas de 2018", "al esquema de 2017", "78 características", "2 966 190 flujos · 14 clases"]),
+        ("3", "Integración", "merge", "blue", ["Homologa las columnas de 2018", "al esquema de 2017", "77 características", "2 966 190 flujos · 14 clases"]),
         ("4", "Partición", "split", "blue", ["Estratificada 80 % / 20 %", "random_state = 42", "Prueba: 593 238 flujos", "sin balancear (distribución real)"]),
         ("5", "Balanceo (solo entrenamiento)", "balance", "green", ["SMOTE: XSS, SQL Injection → 30 000", "Submuestreo de BENIGN → 500 000", "SMOTE: 6 clases menores → 20 000", "Entrenamiento: 1 205 562 flujos"]),
         ("6", "Entrenamiento", "tree", "green", ["LightGBM multiclase (14 clases)", "300 árboles · learning rate 0,05", "max_depth 12 · num_leaves 128", "min_child_samples 100", "subsample = colsample = 0,8"]),
@@ -364,7 +364,7 @@ def fig_topologia():
     # Plano de seguridad
     s.rect(40, 494, 1090, 196, fill="#f6f8fb", dash="7 5", rx=12, sw=1.3)
     s.text(1110, 522, "PLANO DE SEGURIDAD", size=14, weight="bold", fill=MUTED, anchor="end")
-    svc_card(s, 56, 540, 450, 112, "chip", "green", "Motor de IA", "Scapy + LightGBM · 78 características")
+    svc_card(s, 56, 540, 450, 112, "chip", "green", "Motor de IA", "Scapy + LightGBM · 77 características")
     svc_card(s, 636, 540, 450, 112, "shield", "green", "Controlador Ryu", "OpenFlow 1.3 :6653 · REST :8080")
     s.line(509, 612, 633, 612, color=GREEN_L, sw=2.4)
     s.chip(571, 584, "POST /ips/block", color=GREEN_L, w=124)

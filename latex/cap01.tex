@@ -13,7 +13,7 @@ Ante este panorama, los sistemas de detecci\'on de intrusiones basados en firmas
 
 Las redes programables (Software-Defined Networking, SDN) aparecen como una alternativa que permite programar la respuesta de la red. Al separar el plano de control del plano de datos \parencite{rfc7426}, la l\'ogica de la red se vuelve programable y centralizada, de modo que un evento de seguridad puede activar una actualizaci\'on de flujos sobre el switch. Prototipos de detecci\'on y mitigaci\'on en SDN exploran este ciclo automatizado \parencite{braga2010,shin2013}, que constituye el eje del presente proyecto.
 
-El presente documento se organiza en los siguientes cap\'itulos: el Cap\'itulo 1 presenta la introducci\'on, la descripci\'on del problema, los objetivos, el alcance, el marco te\'orico, el estado del arte y las contribuciones del proyecto. El Cap\'itulo 2 desarrolla la metodolog\'ia aplicada, la evaluaci\'on de riesgos y las alternativas tecnol\'ogicas consideradas. El Cap\'itulo 3 presenta los resultados experimentales obtenidos en el escenario de pruebas. El Cap\'itulo 4 expone las conclusiones y las l\'ineas futuras de trabajo. Finalmente, se incluyen las referencias bibliogr\'aficas y los ap\'endices con el material complementario del proyecto.
+El presente documento se organiza en los siguientes cap\'itulos: el cap\'itulo 1 presenta la introducci\'on, la descripci\'on del problema, los objetivos, el alcance, el marco te\'orico, el estado del arte y las contribuciones del proyecto. El cap\'itulo 2 desarrolla la metodolog\'ia aplicada, la evaluaci\'on de riesgos y las alternativas tecnol\'ogicas consideradas. El cap\'itulo 3 presenta los resultados experimentales obtenidos en el escenario de pruebas. El cap\'itulo 4 expone las conclusiones y las l\'ineas futuras de trabajo. Finalmente, se incluyen las referencias bibliogr\'aficas y los ap\'endices con el material complementario del proyecto.
 
 % ---------------------------------------------------------------------------
 \section{Descripci\'on del Problema}
@@ -98,7 +98,7 @@ Para la seguridad de la red, la programabilidad aporta tres ventajas decisivas: 
 
 Un sistema de detecci\'on de intrusiones (IDS) analiza el tr\'afico con el prop\'osito de identificar actividad maliciosa, mientras que un sistema de prevenci\'on de intrusiones (IPS) puede adem\'as bloquearla \parencite{nist80094}. Entre las t\'ecnicas de detecci\'on se encuentran el an\'alisis de firmas de ataques conocidos y la detecci\'on de anomal\'ias a partir de modelos del comportamiento habitual \parencite{denning1987}.
 
-La detecci\'on por firmas ofrece baja tasa de falsos positivos y alta interpretabilidad, pero depende de la disponibilidad de la firma, lo que la vuelve inefectiva frente a ataques nuevos o polim\'orficos. La detecci\'on por anomal\'ias, en cambio, permite identificar amenazas desconocidas, aunque trabaja sobre la asunci\'on de que el comportamiento malicioso se aparta de la norma, por lo que puede ser desvirtuada por cambios legítimos en el tr\'afico y tiende a producir un mayor volumen de falsos positivos. Las revisiones sistem\'aticas de ambas familias de t\'ecnicas, junto con sus limitaci\'ones operativas, se desarrollan en la Secci\'on \ref{sec:estadoArte}.
+La detecci\'on por firmas ofrece baja tasa de falsos positivos y alta interpretabilidad, pero depende de la disponibilidad de la firma, lo que la vuelve inefectiva frente a ataques nuevos o polim\'orficos. La detecci\'on por anomal\'ias, en cambio, permite identificar amenazas desconocidas, aunque trabaja sobre la asunci\'on de que el comportamiento malicioso se aparta de la norma, por lo que puede ser desvirtuada por cambios legítimos en el tr\'afico y tiende a producir un mayor volumen de falsos positivos. Las revisiones sistem\'aticas de ambas familias de t\'ecnicas, junto con sus limitaci\'ones operativas, se desarrollan en la secci\'on \ref{sec:estadoArte}.
 
 La evaluaci\'on de ambos enfoques se realiza mediante m\'etricas de clasificaci\'on: precisi\'on, exhaustividad (recall), valor F1 y \'area bajo la curva ROC. En el contexto de un centro de datos, la exhaustividad resulta cr\'itica, pues un ataque no detectado se traduce en un incidente real, mientras que un falso positivo consume tiempo del equipo de soporte sin contribuir a la mitigaci\'on efectiva.
 
@@ -106,7 +106,7 @@ La evaluaci\'on de ambos enfoques se realiza mediante m\'etricas de clasificaci\
 
 El aprendizaje autom\'atico permite derivar reglas de decisi\'on a partir de ejemplos, en lugar de programarlas de forma explícita. En el contexto de la detecci\'on de intrusiones se emplea principalmente el aprendizaje supervisado, en el que cada flujo de red se etiqueta como benigno o malicioso y el modelo aprende la relaci\'on entre sus caracter\'isticas y la etiqueta correspondiente.
 
-Las t\'ecnicas de \'arboles de decisi\'on permiten modelar relaciones no lineales entre variables. LightGBM es una implementaci\'on eficiente de gradient boosting sobre \'arboles, aunque su art\'iculo original no eval\'ua por s\'i mismo un sistema de detecci\'on de intrusiones \parencite{lightgbm2017}. Por ello, la selecci\'on de este modelo para la capa de an\'alisis se validar\'a experimentalmente en el presente proyecto; la literatura sobre IDS con aprendizaje autom\'atico y los conjuntos de datos de evaluaci\'on se revisa en la Secci\'on \ref{sec:estadoArte} y constituye contexto, no prueba, del desempe\~no de esta implementaci\'on.
+Las t\'ecnicas de \'arboles de decisi\'on permiten modelar relaciones no lineales entre variables. LightGBM es una implementaci\'on eficiente de gradient boosting sobre \'arboles, aunque su art\'iculo original no eval\'ua por s\'i mismo un sistema de detecci\'on de intrusiones \parencite{lightgbm2017}. Por ello, la selecci\'on de este modelo para la capa de an\'alisis se validar\'a experimentalmente en el presente proyecto; la literatura sobre IDS con aprendizaje autom\'atico y los conjuntos de datos de evaluaci\'on se revisa en la secci\'on \ref{sec:estadoArte} y constituye contexto, no prueba, del desempe\~no de esta implementaci\'on.
 
 Dos caracter\'isticas propias de este dominio condicionan el dise\~no del proceso de entrenamiento. La primera es el desbalance entre clases: en tr\'afico real, los ejemplos benignos son dos 'ordenes de magnitud m\'abundantes que los maliciosos, por lo que un modelo entrenado sin tratamiento espec\'ifico tender\'a a predecir siempre la clase mayoritaria. La segunda es el desajuste entre el entorno de entrenamiento y el de operaci\'on, conocido como deriva del concepto, que obliga a reentrenar o recalibrar el modelo conforme evoluciona el tr\'afico real del centro de datos.
 
@@ -123,24 +123,26 @@ Una soluci\'on com\'un consiste en encadenar los registros mediante funciones ha
 La investigaci\'on sobre ciberdefensa en redes programables se ha desarrollado en varias l\'ineas: los IDS basados en firmas y anomal\'ias, la aplicaci\'on de aprendizaje autom\'atico a la clasificaci\'on del tr\'afico, la programabilidad de la red y la integraci\'on de detecci\'on con respuesta autom\'atica. Esta revisi\'on sintetiza veintiuna fuentes --trabajos, gu\'ias t\'ecnicas y documentaci\'on-- que sirven de base para comparar esos enfoques. La Tabla \ref{tbl:estadoArte} identifica las fuentes que sustentan cada familia.
 
 \begin{table}[!htbp]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\setlength{\tabcolsep}{4pt}
-\caption{{\fontsize{11pt}{13}\selectfont Enfoques de detecci\'on y respuesta revisados en el estado del arte}}
+\estilotabla
+\caption{Enfoques de detecci\'on y respuesta revisados en el estado del arte}
 \label{tbl:estadoArte}
-\begin{tabular}{@{}>{\RaggedRight\arraybackslash}p{2.8cm}>{\RaggedRight\arraybackslash}p{4.2cm}>{\RaggedRight\arraybackslash}p{8.1cm}@{}}
-\toprule
-\textbf{Enfoque} & \textbf{Fuentes revisadas} & \textbf{Hallazgos y limitaciones} \\
-\midrule
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{2.8cm}V>{\RaggedRight\arraybackslash}p{3.6cm}VYB}
+\lfuerte
+\encabezado \textbf{Enfoque} & \textbf{Fuentes revisadas} & \textbf{Hallazgos y limitaciones} \\
+\lfuerte
 IDS de firmas y anomal\'ias & \parencite{denning1987,paxson1999,garciateodoro2009,nist80094} & Las firmas permiten reconocer patrones conocidos; los modelos de anomal\'ias detectan desviaciones y generan alertas. Las firmas requieren mantenimiento y las anomal\'ias dependen del perfil y contexto observados. \\
+\lfina
 Aprendizaje autom\'atico para IDS & \parencite{buczak2016,sommer2010,khraisat2019,moustafa2015} & Los clasificadores analizan patrones de tr\'afico, pero su uso operacional depende de la calidad y representatividad de los datos, el control de falsos positivos y la validaci\'on fuera del conjunto de entrenamiento. \\
+\lfina
 Redes programables y OpenFlow & \parencite{mckeown2008openflow,kreutz2015,scotthayward2016,openvswitch2015,berde2014onos,bondkovskii2016,khattak2014odl} & SDN facilita la instalaci\'on centralizada de reglas de flujo; no clasifica por s\'i sola los ataques. El controlador es cr\'itico y debe protegerse frente a saturaci\'on y fallos. \\
+\lfina
 Detecci\'on y mitigaci\'on integradas en SDN & \parencite{braga2010,shin2013,kubo2014ryu,ryudocs} & Los prototipos estudiados vinculan estad\'isticas de flujo con reglas de mitigaci\'on, principalmente para DDoS. Se centran en ataques y escenarios concretos y no cubren todo el ciclo operativo del cliente. \\
+\lfina
 Registro auditable e inalterable de eventos & \parencite{nakamoto2008} & El encadenamiento de registros mediante funciones hash garantiza la integridad de la evidencia y permite reconstruir la secuencia de hechos. Las cadenas de bloques a\~naden un libro mayor distribuido y append-only, con costos computacionales y de almacenamiento y una difusi\'on m\'as lenta de la informaci\'on. \\
+\lfina
 \textbf{Plataforma propuesta} & \parencite{lightgbm2017,mckeown2008openflow,openvswitch2015} & Integra sensores de red, clasificaci\'on con LightGBM, reglas OpenFlow, registro y notificaci\'on. Su eficacia y los efectos sobre el tr\'afico leg\'itimo se medir\'an en el laboratorio definido. \\
-\bottomrule
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Sistemas de detecci\'on de intrusiones}
