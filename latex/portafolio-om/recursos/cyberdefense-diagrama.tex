@@ -1,0 +1,18 @@
+\begin{tikzpicture}[
+    x=1mm, y=1mm,
+    etapa/.style={draw=Accent, rounded corners=1.4mm, fill=white,
+      minimum width=18mm, minimum height=11mm, inner sep=1mm,
+      align=center, text=Navy, font=\fontsize{8}{9}\selectfont},
+    flujo/.style={draw=Accent, semithick, -{Stealth[length=1.6mm,width=1.35mm]}}
+]
+  \path[use as bounding box] (0,0) rectangle (68,34);
+  \node[etapa] (captura) at (11,25) {Captura\\Scapy};
+  \node[etapa,fill=Pale] (modelo) at (34,25) {Detección\\LightGBM};
+  \node[etapa] (api) at (57,25) {Eventos\\FastAPI};
+  \node[etapa] (red) at (34,9) {Respuesta SDN\\Ryu / OpenFlow};
+  \node[etapa,fill=Pale] (panel) at (57,9) {Panel web\\y auditoría};
+  \draw[flujo] (captura.east) -- (modelo.west);
+  \draw[flujo] (modelo.east) -- (api.west);
+  \draw[flujo] (api.south) -- (panel.north);
+  \draw[flujo] (modelo.south) -- (red.north);
+\end{tikzpicture}%

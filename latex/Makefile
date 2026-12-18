@@ -37,7 +37,7 @@ $(FIGPDF): $(SVG)
 
 $(PDF): $(MAIN) cap01.tex cap02.tex cap03.tex cap04.tex cap05.tex resumen.tex \
         abreviaturas.tex simbologia.tex adicionales.tex apendices.tex title.tex referencias.bib \
-        $(FIGPDF) $(FIGS)
+        anexos/entrenar_lightgbm_final.py $(FIGPDF) $(FIGS)
 	$(LATEXMK) $(MAIN)
 	@echo ""
 	@echo "==> PDF generado: $(PDF)"

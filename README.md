@@ -82,15 +82,7 @@ cat "docs/software manual installation guide - cyberdefense.txt"
 
 ### Entornos Python (importante)
 
-Cada componente tiene su propio venv. Si actualizaste el sistema operativo y el Python cambió de versión, los venvs antiguos quedan inservibles (error `ModuleNotFoundError: No module named 'uvicorn'`). Recréalos con los archivos de requisitos versionados:
-
-```bash
-cd backend && rm -rf venv && python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
-
-cd ../ai && rm -rf iaenv && python3 -m venv iaenv
-./iaenv/bin/pip install -r requirements.txt
-```
+Cada componente tiene su propio venv. Si actualizaste Python, renombraste tu usuario Linux o moviste la carpeta del proyecto, los venvs antiguos pueden conservar rutas absolutas inválidas (por ejemplo, `No such file or directory` al ejecutar `uvicorn`). El instalador detecta esos entornos, los guarda como respaldo y los recrea con las dependencias declaradas; también reconstruye el entorno especial de Ryu con Python 3.10.
 
 ---
 
@@ -128,6 +120,28 @@ Abre `http://localhost:5173` e inicia sesión.
 | `./ips_manager.sh logs-backend` | Muestra el log del backend (`Ctrl+C` para salir) |
 | `./ips_manager.sh logs-ia` | Muestra el log del motor IA |
 | `./ips_manager.sh logs-ryu` | Muestra el log de Ryu |
+
+### Topología SDN de VNX
+
+`scenarios/datacenter_sdn.xml` levanta un switch Open vSwitch con tres VLAN de acceso:
+
+| Segmento | VLAN | Subred | Equipos |
+|----------|------|--------|---------|
+| Servidores | 10 | `192.168.1.0/24` | `server1`–`server5` (`.10`–`.14`) |
+| Laboratorio 1 | 20 | `192.168.20.0/24` | `lab1pc1` (`.11`), `lab1pc2` (`.12`) |
+| Laboratorio 2 | 30 | `192.168.30.0/24` | `lab2pc1` (`.11`), `lab2pc2` (`.12`) |
+
+El atacante tiene una interfaz en cada VLAN (`192.168.1.50`, `192.168.20.50` y `192.168.30.50`) y una interfaz DHCP externa en `eth4`. El gestor configura su ruta por defecto mediante el gateway NAT de libvirt (`192.168.122.1`) y un `resolv.conf` directo para que pueda instalar las herramientas. Durante `ips_manager.sh start`, los objetivos reciben temporalmente una interfaz `virbr0` en `eth2` para instalar SSH y preparar HTTP; `scripts/configure_target.sh` apaga `eth2` al terminar y conserva activa `eth1`, su puerto SDN. La consola del frontend se conecta a esos mismos contenedores LXC.
+
+Los scripts de aprovisionamiento están en `scripts/`. El arranque configura `attacker` y los nueve objetivos, pero no ejecuta ataques. Desde la consola de `attacker`, las pruebas manuales se lanzan así:
+
+```bash
+/root/lab_attacks.sh arp servers
+/root/lab_attacks.sh dos lab1
+/root/lab_attacks.sh bruteforce all
+```
+
+El helper acepta `servers`, `lab1`, `lab2` o `all` como grupo.
 
 ---
 
@@ -276,6 +290,7 @@ cyberdefense/
 ├── contracts/             # Documentación contractual (carta de compromiso)
 ├── docker/                # docker-compose.yml de MongoDB
 ├── docs/                  # Guías y manuales (instalación, pasos IPS, VNX host)
+├── scripts/               # Aprovisionamiento de attacker/objetivos y helper de laboratorio
 ├── ips_manager.sh         # Orquestador del sistema
 ├── install.sh             # Instalador automático
 ├── all_versions.sh        # Verificación de versiones
@@ -289,8 +304,9 @@ cyberdefense/
 | Síntoma | Causa | Solución |
 |---------|-------|----------|
 | `ModuleNotFoundError: No module named 'uvicorn'` (o `pandas`) | Se actualizó el SO y cambió la versión de Python; el venv quedó obsoleto | Recrear los venvs con `requirements.txt` (ver *Instalación*) |
+| `snapshot dir account paths mismatching` | Un enlace del snapshot de Solana conserva el HOME anterior | `ips_manager.sh start` actualiza el enlace si el directorio de cuentas sigue presente; conserva `test-ledger` |
 | `Failed to load config for attacker` / la consola no conecta | LXC 6 eliminó `/usr/share/lxc/config/ubuntu.common.conf` que los rootfs de VNX aún referencian | `ips_manager.sh` crea un puente a `common.conf` automáticamente; si falla, `sudo tee /usr/share/lxc/config/ubuntu.common.conf` con la línea `lxc.include = /usr/share/lxc/config/common.conf` |
-| `sudo: a password is required` al usar el backend | Falta NOPASSWD para los comandos del sistema | Añadir las reglas a `/etc/sudoers.d/cyberdefense` (revisar el bloque de sudoers en la documentación de instalación) |
+| `sudo: interactive authentication is required` en la consola web | El backend usa `sudo -n`; puede faltar NOPASSWD para el usuario actual o la regla conservar el nombre anterior | En el anfitrión, edita `/etc/sudoers.d/cyberdefense` con `sudo visudo -f`, actualiza el usuario y valida con `sudo visudo -c` |
 | "Sin conexión con el backend" en el login | El backend no está levantado o el MongoDB no corre | `./ips_manager.sh restart-backend` y `sudo docker start mongodb-cyberdefense` |
 | `lxc-info: attacker doesn't exist` | Las VMs fueron destruidas con `stop` | `./ips_manager.sh start` las recrea |
 | El motor IA no registra alertas | Falta la clave compartida o el backend está caído | Verificar `~/cyberdefense/.engine_key` y `./ips_manager.sh logs-ia` |
