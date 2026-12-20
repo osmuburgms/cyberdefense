@@ -1,8 +1,18 @@
 # Pruebas de alertas y mitigación desde el dashboard
 
-Estas pruebas se ejecutan en el servidor, desde la raíz del proyecto (`~/cyberdefense`), con Docker Compose y el escenario SDN levantados. El dashboard puede seguir abierto en `http://localhost:5173/` mediante el túnel SSH.
+Estas pruebas se ejecutan en el servidor, desde la raíz del proyecto (`~/cyberdefense`), con Docker Compose y el escenario SDN levantados.
 
 > **Importante:** la primera prueba y cada prueba de mitigación crean alertas sintéticas por la API; no generan tráfico de ataque ni validan la clasificación del modelo. Las pruebas de mitigación solicitan a Ryu una regla DROP real y comprueban su confirmación en OVS. No ejecutes estas pruebas en una red compartida o fuera del laboratorio.
+
+## Acceso al dashboard desde el PC local
+
+En una terminal de tu PC local, inicia el túnel SSH y déjalo abierto mientras uses el dashboard:
+
+```bash
+ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 <user_server>@<ip_server>
+```
+
+Después abre `http://localhost:5173/` en el navegador local.
 
 ## Preparación
 
