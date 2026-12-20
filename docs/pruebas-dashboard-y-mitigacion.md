@@ -2,7 +2,7 @@
 
 Estas pruebas se ejecutan en el servidor, desde la raíz del proyecto (`~/cyberdefense`), con Docker Compose y el escenario SDN levantados. El dashboard puede seguir abierto en `http://localhost:5173/` mediante el túnel SSH.
 
-> **Importante:** ambas pruebas crean alertas sintéticas por la API; no generan tráfico de ataque ni validan la clasificación del modelo. La segunda prueba sí solicita a Ryu reglas DROP reales para las IP del nodo atacante y comprueba la confirmación de OVS. No ejecutes estas pruebas en una red compartida o fuera del laboratorio.
+> **Importante:** la primera prueba y cada prueba de mitigación crean alertas sintéticas por la API; no generan tráfico de ataque ni validan la clasificación del modelo. Las pruebas de mitigación solicitan a Ryu una regla DROP real y comprueban su confirmación en OVS. No ejecutes estas pruebas en una red compartida o fuera del laboratorio.
 
 ## Preparación
 
@@ -72,13 +72,180 @@ PY
 
 En el dashboard busca `PRUEBA LOCAL`. Las cinco alertas deben mostrar `DETECTED`. Esta prueba valida la recepción, persistencia y visualización de eventos, no la detección del modelo.
 
-## Prueba 2: alertas sintéticas y reglas DROP confirmadas por OVS
+## Prueba 2: mitigación individual por categoría
 
-El controlador aplica reglas por **IP de origen**, no por categoría de ataque. El nodo `attacker` tiene una dirección en cada VLAN; el siguiente comando bloquea sus tres direcciones y después crea una alerta por cada categoría con la acción `DROP`.
+Cada comando de esta sección instala y verifica una regla DROP real en OVS para `192.168.1.50` (el nodo `attacker`) y después registra **una alerta sintética** de la categoría indicada. No genera tráfico ARP, DoS, fuerza bruta, escaneo ni UDP. La categoría se usa como etiqueta para revisar el dashboard; no demuestra que el detector haya reconocido el ataque.
 
-Ejecuta el comando desde la raíz del repositorio en el servidor. Lee la clave desde el archivo local y no la imprime:
+Ejecuta **una prueba a la vez** desde `~/cyberdefense` en el servidor. Después de cada prueba, desbloquea el host desde **Servicios y blockchain → Mantenimiento del switch** antes de ejecutar la siguiente; así cada comando instala una regla nueva para la misma IP. Comprueba primero que OVS esté conectado a Ryu:
 
 ```bash
+sudo ovs-vsctl --columns=target,is_connected list Controller
+```
+
+### DoS
+
+```bash
+set -e
+
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if load_smtp_settings().configured:
+    raise SystemExit("SMTP está configurado; prueba detenida para evitar notificaciones.")
+print("SMTP desactivado; continuando.")
+PY
+
+ATTACK_TYPE="PRUEBA LOCAL - DoS" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
+
+def post(url, data):
+    request = Request(
+        url,
+        data=json.dumps(data).encode(),
+        headers={"Content-Type": "application/json", "X-API-Key": key},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+attacker_ip = "192.168.1.50"
+block = post("http://127.0.0.1:8080/ips/block", {"ip": attacker_ip})
+if block.get("status") != "applied" or not block.get("switches"):
+    raise SystemExit(f"OVS no confirmó el bloqueo: {block}")
+print(f"Bloqueo confirmado para {attacker_ip}: {block['switches']}")
+
+alert = {
+    "attack_type": os.environ["ATTACK_TYPE"],
+    "confidence": 100,
+    "attacker_ip": attacker_ip,
+    "victim_ip": "192.168.1.10",
+    "victim_port": 80,
+    "action_taken": "DROP (mitigación OVS confirmada)",
+}
+result = post("http://127.0.0.1:8001/api/alerts", alert)
+print(f"Alerta registrada: {result['status']}")
+PY
+```
+
+### BruteForce
+
+```bash
+set -e
+
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if load_smtp_settings().configured:
+    raise SystemExit("SMTP está configurado; prueba detenida para evitar notificaciones.")
+print("SMTP desactivado; continuando.")
+PY
+
+ATTACK_TYPE="PRUEBA LOCAL - BruteForce" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
+
+def post(url, data):
+    request = Request(
+        url,
+        data=json.dumps(data).encode(),
+        headers={"Content-Type": "application/json", "X-API-Key": key},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+attacker_ip = "192.168.1.50"
+block = post("http://127.0.0.1:8080/ips/block", {"ip": attacker_ip})
+if block.get("status") != "applied" or not block.get("switches"):
+    raise SystemExit(f"OVS no confirmó el bloqueo: {block}")
+print(f"Bloqueo confirmado para {attacker_ip}: {block['switches']}")
+
+alert = {
+    "attack_type": os.environ["ATTACK_TYPE"],
+    "confidence": 100,
+    "attacker_ip": attacker_ip,
+    "victim_ip": "192.168.1.10",
+    "victim_port": 22,
+    "action_taken": "DROP (mitigación OVS confirmada)",
+}
+result = post("http://127.0.0.1:8001/api/alerts", alert)
+print(f"Alerta registrada: {result['status']}")
+PY
+```
+
+### PortScan
+
+```bash
+set -e
+
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if load_smtp_settings().configured:
+    raise SystemExit("SMTP está configurado; prueba detenida para evitar notificaciones.")
+print("SMTP desactivado; continuando.")
+PY
+
+ATTACK_TYPE="PRUEBA LOCAL - PortScan" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
+
+def post(url, data):
+    request = Request(
+        url,
+        data=json.dumps(data).encode(),
+        headers={"Content-Type": "application/json", "X-API-Key": key},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+attacker_ip = "192.168.1.50"
+block = post("http://127.0.0.1:8080/ips/block", {"ip": attacker_ip})
+if block.get("status") != "applied" or not block.get("switches"):
+    raise SystemExit(f"OVS no confirmó el bloqueo: {block}")
+print(f"Bloqueo confirmado para {attacker_ip}: {block['switches']}")
+
+alert = {
+    "attack_type": os.environ["ATTACK_TYPE"],
+    "confidence": 100,
+    "attacker_ip": attacker_ip,
+    "victim_ip": "192.168.1.10",
+    "victim_port": 0,
+    "action_taken": "DROP (mitigación OVS confirmada)",
+}
+result = post("http://127.0.0.1:8001/api/alerts", alert)
+print(f"Alerta registrada: {result['status']}")
+PY
+```
+
+### ARP_Spoofing
+
+```bash
+set -e
+
+# Evita enviar notificaciones reales durante la prueba.
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if load_smtp_settings().configured:
+    raise SystemExit("SMTP está configurado; prueba detenida para evitar notificaciones.")
+print("SMTP desactivado; continuando.")
+PY
+
 python3 - <<'PY'
 import json
 from pathlib import Path
@@ -86,59 +253,102 @@ from urllib.request import Request, urlopen
 
 key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
 
-def post_json(url, payload):
+def post(url, data):
     request = Request(
         url,
-        data=json.dumps(payload).encode(),
+        data=json.dumps(data).encode(),
         headers={"Content-Type": "application/json", "X-API-Key": key},
         method="POST",
     )
     with urlopen(request, timeout=10) as response:
         return json.load(response)
 
-attacker_ips = ("192.168.1.50", "192.168.20.50", "192.168.30.50")
+attacker_ip = "192.168.1.50"
 
-# No registrar eventos DROP si Ryu no confirmó primero las reglas en OVS.
-for ip in attacker_ips:
-    result = post_json("http://127.0.0.1:8080/ips/block", {"ip": ip})
-    if (
-        result.get("status") != "applied"
-        or result.get("ip") != ip
-        or not result.get("switches")
-    ):
-        raise SystemExit(f"Ryu no confirmó el bloqueo de {ip}: {result}")
-    print(f"DROP confirmado para {ip}: {result['switches']}")
+# Instala y verifica primero la regla DROP en OVS.
+block = post("http://127.0.0.1:8080/ips/block", {"ip": attacker_ip})
+if block.get("status") != "applied" or not block.get("switches"):
+    raise SystemExit(f"OVS no confirmó el bloqueo: {block}")
+print(f"Bloqueo confirmado para {attacker_ip}: {block['switches']}")
 
-categories = ("DoS", "BruteForce", "PortScan", "ARP_Spoofing", "UDP_Spoofing")
-
-for category in categories:
-    alert = {
-        "attack_type": f"PRUEBA LOCAL - {category}",
-        "confidence": 100,
-        "attacker_ip": "192.168.1.50",
-        "victim_ip": "192.168.1.10",
-        "victim_port": 80,
-        "action_taken": "DROP (mitigación OVS confirmada)",
-    }
-    result = post_json("http://127.0.0.1:8001/api/alerts", alert)
-    print(f"{alert['attack_type']}: {result['status']} — DROP confirmado")
+# Registra una alerta de prueba; no envía tráfico ARP.
+alert = {
+    "attack_type": "PRUEBA LOCAL - ARP_Spoofing",
+    "confidence": 100,
+    "attacker_ip": attacker_ip,
+    "victim_ip": "192.168.1.10",
+    "victim_port": 0,
+    "action_taken": "DROP (mitigación OVS confirmada)",
+}
+result = post("http://127.0.0.1:8001/api/alerts", alert)
+print(f"Alerta registrada: {result['status']}")
 PY
 ```
 
-En el dashboard, busca `PRUEBA LOCAL`. Cada categoría debe aparecer con acción `DROP`. Para revisar las reglas instaladas:
+### UDP_Spoofing
+
+```bash
+set -e
+
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if load_smtp_settings().configured:
+    raise SystemExit("SMTP está configurado; prueba detenida para evitar notificaciones.")
+print("SMTP desactivado; continuando.")
+PY
+
+ATTACK_TYPE="PRUEBA LOCAL - UDP_Spoofing" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
+
+def post(url, data):
+    request = Request(
+        url,
+        data=json.dumps(data).encode(),
+        headers={"Content-Type": "application/json", "X-API-Key": key},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+attacker_ip = "192.168.1.50"
+block = post("http://127.0.0.1:8080/ips/block", {"ip": attacker_ip})
+if block.get("status") != "applied" or not block.get("switches"):
+    raise SystemExit(f"OVS no confirmó el bloqueo: {block}")
+print(f"Bloqueo confirmado para {attacker_ip}: {block['switches']}")
+
+alert = {
+    "attack_type": os.environ["ATTACK_TYPE"],
+    "confidence": 100,
+    "attacker_ip": attacker_ip,
+    "victim_ip": "192.168.1.10",
+    "victim_port": 53,
+    "action_taken": "DROP (mitigación OVS confirmada)",
+}
+result = post("http://127.0.0.1:8001/api/alerts", alert)
+print(f"Alerta registrada: {result['status']}")
+PY
+```
+
+Tras cada comando, busca la alerta de esa categoría y la regla activa en **Mantenimiento del switch**. Para revisar los flujos instalados:
 
 ```bash
 sudo ovs-ofctl -O OpenFlow13 dump-flows SDN_Net
 ```
 
-Busca las reglas de prioridad `100` con origen `192.168.1.50`, `192.168.20.50` y `192.168.30.50` y sin acciones de salida. Si Ryu falla después de aplicar alguna regla, o si quieres recuperar la conectividad al terminar, limpia el switch desde la raíz del proyecto:
+Busca la regla de prioridad `100` con origen `192.168.1.50` y sin acciones de salida. Desbloquea el host en el dashboard antes de la siguiente prueba para volver a comprobar la instalación del DROP. Si necesitas retirar todas las reglas de una vez:
 
 ```bash
 ./ips_manager.sh clean-switch
 ```
 
-Para liberar una sola IP, ve en el dashboard a **Servicios y blockchain → Mantenimiento del switch**, localiza la IP en **Bloqueos activos por host** y pulsa **Desbloquear**. Esa acción retira solo su regla DROP y conserva las demás. `clean-switch` sigue disponible para retirar todas las reglas del IPS y restablecer el estado global.
+Para liberar solo el host probado, ve en el dashboard a **Servicios y blockchain → Mantenimiento del switch**, localízalo en **Bloqueos activos por host** y pulsa **Desbloquear host**. Esa acción retira sus reglas DROP y conserva las de otros hosts. `clean-switch` sigue disponible para retirar todas las reglas del IPS y restablecer el estado global.
 
 ## Alcance de las categorías
 
-`UDP_Spoofing` se incluye como etiqueta de prueba para revisar su presentación en el dashboard. Al igual que las otras etiquetas enviadas directamente a la API, no demuestra que el modelo actual detecte ese ataque. Para validar detección automática se requiere una prueba separada con tráfico o capturas de laboratorio autorizadas y verificar los registros del detector.
+Las cinco etiquetas de mitigación se registran sintéticamente después de confirmar el DROP en OVS. No demuestran que el modelo actual detecte esos ataques; para validar detección automática se requiere una prueba separada y autorizada con tráfico de laboratorio o capturas, y revisar los registros del detector.
