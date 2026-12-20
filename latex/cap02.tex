@@ -165,9 +165,18 @@ La Figura~\ref{fig:flujoAlerta} detalla la secuencia de mensajes desde que se ca
 
 \begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\linewidth]{recursos/fig_flujo_alerta.pdf}
+    \includegraphics[width=0.91\linewidth]{recursos/fig_flujo_alerta.pdf}
     \caption{Secuencia de una alerta: captura, clasificación, mitigación, registro y visualización.}
     \label{fig:flujoAlerta}
+\end{figure}
+
+En la Figura~\ref{fig:panelPrincipal}, el operador puede relacionar la alerta con el equipo de destino y la acción registrada (RF6). La línea roja discontinua señala la ruta hacia el puerto 22 de \texttt{server1}. A la derecha, el primer evento indica un intento de fuerza bruta (\texttt{BruteForce}) y el descarte de paquetes (\texttt{DROP}).
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.91\linewidth]{recursos/fig_panel_principal.png}
+    \caption{Alerta de fuerza bruta en el panel de CyberDefense AI.}
+    \label{fig:panelPrincipal}
 \end{figure}
 
 % ---------------------------------------------------------------------------

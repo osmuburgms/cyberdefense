@@ -18,7 +18,7 @@ MAIN    := ReportePI.tex
 PDF     := ReportePI.pdf
 SVG     := recursos/CyberDefense_despues_diagrama.svg
 FIGPDF  := recursos/Ciberdefense_despues_diagrama.pdf
-FIGS    := recursos/fig_flujo_alerta.pdf recursos/fig_modelo_bd.pdf \
+FIGS    := recursos/fig_flujo_alerta.pdf recursos/fig_panel_principal.png recursos/fig_modelo_bd.pdf \
            recursos/fig_pipeline_ia.pdf recursos/fig_topologia.pdf
 LATEXMK := latexmk -xelatex -interaction=nonstopmode -file-line-error
 
