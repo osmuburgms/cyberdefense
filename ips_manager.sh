@@ -264,6 +264,8 @@ start_core() {
         setup_audit
     fi
     compose up -d --build --wait --wait-timeout 150
+    # The host agent replaces its Unix socket on restart; refresh the file bind mount.
+    compose up -d --force-recreate --no-deps --wait --wait-timeout 60 backend
     if grep -Fxq solana <<< "$services"; then
         check_audit_balance
     fi
