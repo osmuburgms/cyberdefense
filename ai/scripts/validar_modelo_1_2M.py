@@ -13,17 +13,20 @@ Verifica:
      sintéticos (informa la clase; no exige etiqueta: hay domain shift
      entre dataset y tráfico vivo y eso se calibra con el umbral).
   3. Política decidir_por_modelo / decidir_volumetrico (determinista).
-  4. Extremo a extremo con predecir simulado: alerta, bloqueo Ryu y
-     payload al backend con la topología correcta.
+  4. Notificaciones con predicción y respuestas HTTP simuladas.
+     No se envía tráfico ni se instalan reglas en el switch.
 Sale con código 1 si algo falla.
 """
 import math
+import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import realtime_detector as rd
-from scapy.all import IP, TCP, UDP, Raw
+with patch.dict(os.environ, ENGINE_API_KEY="prueba-local", IPS_MITIGATION_ENABLED="false"):
+    import realtime_detector as rd
+from scapy.all import IP, TCP, Raw
 
 ATK, SRV = "192.168.1.50", "192.168.1.10"
 fallos = []
@@ -52,9 +55,27 @@ def rta(ts, sport, dport, flags, payload=b""):
     return p
 
 
-def alimentar(pkts):
-    for p in pkts:
-        rd.procesar_paquete(p)
+def mensaje_simulado(*args, **kwargs):
+    print("[SIMULACIÓN]", *args, **kwargs)
+
+
+def alimentar(pkts, respuesta_ryu=None):
+    # Simular solo el transporte para comprobar la lógica real de notificación.
+    with (
+        patch.object(rd.requests, "post") as post,
+        patch.object(rd, "print", mensaje_simulado, create=True),
+    ):
+        post.return_value.json.return_value = respuesta_ryu
+        for p in pkts:
+            rd.procesar_paquete(p)
+        return [(llamada.args[0], llamada.kwargs["json"]) for llamada in post.call_args_list]
+
+
+def predecir_flujo(nombre, flujo):
+    clase, confianza = rd.predecir(flujo)
+    # El detector devuelve BENIGN con confianza cero si falla la inferencia.
+    check(f"Inferencia de {nombre}", clase in rd.CLASES and 0 < confianza <= 100)
+    return clase, confianza
 
 
 print("== 1. Cobertura de features ==")
@@ -73,15 +94,13 @@ check(f"DataFrame 1x{NFEAT} sin NaN/inf", df.shape == (1, NFEAT) and bool((df.dt
       and not df.isna().any().any()
       and not ((df == float("inf")) | (df == float("-inf"))).any().any())
 
-print("== 2. Pipeline real sobre sintéticos (informativo) ==")
-rd.notificar_ryu_bloqueo = lambda ip: None
-rd.notificar_backend = lambda *a, **k: None
+print("== 2. Inferencia real sobre datos sintéticos (etiquetas informativas) ==")
 
 # PortScan: 2 SYN al puerto 3306
 rd.flujos.clear(); rd.tabla_arp.clear()
 alimentar([tcp(1000.0 + i * 0.002, 40000, 3306, "S") for i in range(2)])
 f = list(rd.flujos.values())[0]
-clase, conf = rd.predecir(f)
+clase, conf = predecir_flujo("flujo corto", f)
 print(f"  scan-like -> {clase} ({conf:.1f}%)  tot={f['tot_pkts']} syn={f['syn']}")
 check("vector finito en scan", all(math.isfinite(x) for x in rd.extraer_vector(f).values()))
 
@@ -91,7 +110,7 @@ pkts = [tcp(2000.0, 40001, 80, "S")]
 pkts += [tcp(2000.05 + i * 0.001, 40001, 80, "PA", payload=b"GET /x HTTP/1.1\r\n" * 8) for i in range(59)]
 alimentar(pkts)
 f = list(rd.flujos.values())[0]
-clase, conf = rd.predecir(f)
+clase, conf = predecir_flujo("flujo HTTP", f)
 print(f"  hulk-like -> {clase} ({conf:.1f}%)  tot={f['tot_pkts']} psh={f['psh']}")
 check("bulk fwd detectado en hulk", rd._bulk_stats(f, True, f['last_time'])[0] >= 1)
 
@@ -106,7 +125,7 @@ for i in range(4):
 pkts.append(tcp(t + 0.5, 40002, 443, "FA")); pkts.append(rta(t + 0.51, 443, 40002, "A"))
 alimentar(pkts)
 f = list(rd.flujos.values())[0]
-clase, conf = rd.predecir(f)
+clase, conf = predecir_flujo("flujo bidireccional", f)
 print(f"  benign-like -> {clase} ({conf:.1f}%)  tot={f['tot_pkts']} bwd={f['bwd_pkts']}")
 check("win inicial fwd/bwd capturada", f['init_fwd_win'] == 29200 and f['init_bwd_win'] == 65535)
 
@@ -127,30 +146,31 @@ check("flood 400pkts@3000pps -> DDoS",
 check("tráfico normal no dispara volumétrica",
       V({'start_time': 0.0, 'last_time': 10.0, 'tot_pkts': 50}) is None)
 
-print("== 4. Extremo a extremo (predecir simulado) ==")
-ryu, backend = [], []
-rd.notificar_ryu_bloqueo = ryu.append
-rd.notificar_backend = lambda c, cf, a, v, p: backend.append(
-    {"attack_type": c, "confidence": cf, "attacker_ip": a,
-     "victim_ip": v, "victim_port": p, "action_taken": "DROP"})
-orig_predecir = rd.predecir
-rd.predecir = lambda f: (NONBENIGN, 95.0)
-try:
+print("== 4. Simulación sin red de las notificaciones a Ryu y al backend ==")
+for mitigar, switches, accion in (
+    (True, ["0000000000000001"], "DROP"),
+    (True, [], "MITIGATION_FAILED"),
+    (False, [], "DETECTED"),
+):
     rd.flujos.clear()
-    alimentar([tcp(4000.0 + i * 0.01, 40003, 22, "PA", payload=b"ssh-intento" * 4) for i in range(15)])
-finally:
-    rd.predecir = orig_predecir
-check("una sola alerta en 15 pkts", len(backend) == 1, f"alertas={len(backend)}")
-if backend:
-    b = backend[0]
-    check("payload orientado (atk->srv:22/DROP)",
-          b["attacker_ip"] == ATK and b["victim_ip"] == SRV
-          and b["victim_port"] == 22 and b["action_taken"] == "DROP"
-          and b["attack_type"] == NONBENIGN, str(b))
-check("Ryu notificado con IP del atacante", ryu == [ATK], str(ryu))
+    respuesta = {"status": "applied", "ip": ATK, "switches": switches}
+    with (
+        patch.object(rd, "MITIGATION_ENABLED", mitigar),
+        patch.object(rd, "predecir", return_value=(NONBENIGN, 95.0)),
+    ):
+        llamadas = alimentar(
+            [tcp(4000.0 + i * 0.01, 40003, 22, "PA", payload=b"prueba") for i in range(15)],
+            respuesta,
+        )
+    esperadas = [(rd.RYU_API_URL, {"ip": ATK})] if mitigar else []
+    esperadas.append((rd.BACKEND_API_URL, {
+        "attack_type": NONBENIGN, "confidence": 95.0, "attacker_ip": ATK,
+        "victim_ip": SRV, "victim_port": 22, "action_taken": accion,
+    }))
+    check(f"Secuencia de avisos y alerta única con {accion}", llamadas == esperadas)
 
 print()
 if fallos:
     print(f"❌ {len(fallos)} FALLOS: {fallos}")
     sys.exit(1)
-print("✅ Validación 1.2M superada")
+print(f"✅ Validación sin red superada con {rd.MODEL_FILE.name}")

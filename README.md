@@ -273,12 +273,23 @@ La consola de hosts es **xterm.js** conectado por WebSocket a una PTY real del c
 | `realtime_detector.py` | Sniffer en vivo, extrae características, clasifica con el modelo y notifica al backend |
 | `train_ram_model.py` | Entrena el modelo LightGBM balanceado (modelo por defecto: `lightgbm_ram_optimizado`) |
 | `entrenar_lightgbm_final.py` | Entrenamiento del modelo grande experimental (`lightgbm_1_2M_final`) |
-| `validar_modelo_1_2M.py` | Verificación del modelo experimental (⚠️ clasifica todo como benigno) |
+| `validar_modelo_1_2M.py` | Valida el detector sin red con el modelo configurado. Por defecto usa el modelo RAM. |
 | `monitor_flujos.py` | Monitoreo y conteo de flujos |
 | `generate_dataset.py` | Generación de dataset sintético |
 | `infer_lightgbm.py`, `infer_if.py` | Inferencia puntual sobre capturas |
 
 El modelo en uso se puede cambiar con las variables `IPS_MODEL` e `IPS_ENCODER`.
+
+### Prueba del detector sin red
+
+Desde la raíz del repositorio, usa la imagen del detector ya construida. Este comando ejecuta el validador en un contenedor temporal sin acceso a la red del laboratorio, sin descargar paquetes y sin modificar el detector activo.
+
+```bash
+docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
+  -w /app/scripts cyberdefense-detector python - < ai/scripts/validar_modelo_1_2M.py
+```
+
+El modelo de la imagen clasifica tres flujos sintéticos en memoria. Las etiquetas son informativas. En la última parte se simulan la predicción y las respuestas HTTP para comprobar qué enviaría el detector ante un bloqueo confirmado, una confirmación incompleta y el modo de solo observación. Los mensajes marcados con `[SIMULACIÓN]` no generan alertas en el panel ni reglas en el switch. Una ejecución satisfactoria comprueba que la inferencia funciona, pero no mide la precisión del modelo ni prueba la captura en vivo.
 
 ---
 
