@@ -10,10 +10,13 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 from solana.rpc.async_api import AsyncClient
+from solana.rpc.core import RPCException
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
+from solders.rpc.errors import SendTransactionPreflightFailureMessage
 from solders.signature import Signature
 from solders.instruction import Instruction
+from solders.transaction_status import TransactionErrorFieldless
 from solana.transaction import Transaction
 from solana.rpc.commitment import Confirmed
 from solana.rpc.types import TxOpts
@@ -1057,6 +1060,14 @@ async def registrar_en_solana(alert_data: dict):
                 signature = sig.value
                 break  # envío correcto
             except Exception as e:
+                failure = e.args[0] if isinstance(e, RPCException) and e.args else None
+                if (isinstance(failure, SendTransactionPreflightFailureMessage)
+                        and failure.data.err == TransactionErrorFieldless.AccountNotFound):
+                    # El memo solo necesita la cuenta que paga la comisión.
+                    raise RuntimeError(
+                        "El validador no encontró la cuenta que paga la comisión "
+                        "(AccountNotFound). Verifica el saldo del firmante en Servicios y blockchain."
+                    ) from e
                 ultimo_error = e
                 nombre = type(e).__name__
                 print(f"⚠️ [BLOCKCHAIN] Intento {intento}/5 falló ({nombre}). Reintentando...")
@@ -1069,7 +1080,10 @@ async def registrar_en_solana(alert_data: dict):
         # 1) Guardamos la firma inmediatamente con estado "pending"
         await alerts_collection.update_one(
             {"_id": alert_data["_id"]},
-            {"$set": {"blockchain_signature": str(signature), "blockchain_status": "pending"}},
+            {
+                "$set": {"blockchain_signature": str(signature), "blockchain_status": "pending"},
+                "$unset": {"blockchain_error": ""},
+            },
         )
         print(f"🔗 [BLOCKCHAIN] Transacción enviada. Firma: {signature} (confirmando...)")
 
@@ -1215,11 +1229,11 @@ async def health_ready():
 async def health(_user: dict = Depends(get_current_user)):
     """Estado de los servicios para el panel del dashboard."""
     mongo_ok = await _mongodb_ready()
-    solana_ok = False
+    signer_has_balance = None
     if solana_client is not None:
         try:
-            await asyncio.wait_for(solana_client.get_version(), timeout=2)
-            solana_ok = True
+            balance = await asyncio.wait_for(solana_client.get_balance(payer.pubkey()), timeout=2)
+            signer_has_balance = balance.value > 0
         except Exception:
             pass
 
@@ -1233,7 +1247,8 @@ async def health(_user: dict = Depends(get_current_user)):
 
     return {
         "mongodb": mongo_ok,
-        "solana": solana_ok,
+        "solana": signer_has_balance is not None,
+        "solana_signer_has_balance": signer_has_balance,
         "solana_enabled": SOLANA_ENABLED,
         "host_operations": HOST_OPERATIONS_ENABLED,
         "host_provisioning": host_provisioning,

@@ -229,6 +229,22 @@ stop_host_agent() {
         --stop
 }
 
+check_audit_balance() {
+    local LC_ALL=C address balance warning
+    if ! address="$(<"$STATE_DIR/signer-address")" || [[ ! "$address" =~ ^[1-9A-HJ-NP-Za-km-z]{32,44}$ ]]; then
+        warning="La dirección pública del firmante de Solana no es válida."
+    elif ! balance="$(compose exec -T -e NO_DNA=1 solana timeout 5 solana balance \
+        --url http://127.0.0.1:8899 --commitment confirmed --lamports "$address")" ||
+        [[ ! "$balance" =~ ^[0-9]+[[:space:]]lamports?$ ]]; then
+        warning="No se pudo verificar el saldo del firmante en el validador local de Solana."
+    elif [[ "$balance" == "0 lamports" ]]; then
+        warning="El firmante de Solana tiene saldo cero. Las alertas no podrán registrarse en el ledger local."
+    else
+        return 0
+    fi
+    echo "Aviso: $warning Consulta «Auditoría local con Solana» en README.md." >&2
+}
+
 start_core() {
     local services
     services="$(compose config --services)"
@@ -237,6 +253,9 @@ start_core() {
         setup_audit
     fi
     compose up -d --build --wait --wait-timeout 150
+    if grep -Fxq solana <<< "$services"; then
+        check_audit_balance
+    fi
 }
 
 start_sensor() {

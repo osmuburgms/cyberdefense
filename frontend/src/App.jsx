@@ -3519,6 +3519,11 @@ export function MainApp() {
                     El validador de Solana no responde. La auditoría en blockchain requiere que el validador esté activo.
                   </p>
                 )}
+                {solanaState === 'on' && health?.solana_signer_has_balance === false && (
+                  <p role="status" className="text-xs text-orange-400 mt-3 leading-snug">
+                    El firmante de Solana tiene saldo cero. Las alertas se guardan en MongoDB, pero hace falta saldo para registrarlas en Solana.
+                  </p>
+                )}
               </div>
             )}
             <div className="flex flex-col gap-4 min-h-0">
