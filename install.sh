@@ -8,7 +8,7 @@ case "${1:-}" in
     ""|--docker) ;;
     -h|--help)
         echo "Uso: ./install.sh [--docker]"
-        echo "Con --docker prepara Ubuntu para Docker Compose y la red VNX/LXC/OVS."
+        echo "Con --docker prepara Ubuntu o Linux Mint basado en Ubuntu para Docker Compose y la red VNX/LXC/OVS."
         echo "Sin opciones realiza la instalación local original."
         exit 0
         ;;
@@ -133,8 +133,12 @@ EOF
 }
 
 install_docker_host() {
-    if [ "$(. /etc/os-release && printf '%s' "$ID")" != ubuntu ]; then
-        echo "La preparación con --docker está prevista para Ubuntu." >&2
+    local os_id ubuntu_codename
+    . /etc/os-release
+    os_id="$ID"
+    ubuntu_codename="${UBUNTU_CODENAME:-}"
+    if [ "$os_id" != ubuntu ] && { [ "$os_id" != linuxmint ] || [ -z "$ubuntu_codename" ]; }; then
+        echo "La preparación con --docker requiere Ubuntu o Linux Mint basado en Ubuntu." >&2
         return 1
     fi
 
