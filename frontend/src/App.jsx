@@ -1569,6 +1569,103 @@ function CleanSwitchModal({ api, onClose }) {
   );
 }
 
+function BlockedHostsPanel({
+  available,
+  blockedHosts,
+  blockedHostsError,
+  hosts,
+  unblockingHostId,
+  onRefresh,
+  onUnblock,
+}) {
+  const [confirmHostId, setConfirmHostId] = useState(null);
+  const groupsByKey = (blockedHosts || []).reduce((groups, entry) => {
+    const host = hosts.find((item) => (item.ips || [item.ip]).includes(entry.ip));
+    const key = host?.id || entry.ip;
+    const current = groups[key] || { key, host, ips: [], switches: [] };
+    return {
+      ...groups,
+      [key]: {
+        ...current,
+        ips: [...current.ips, entry.ip],
+        switches: [...new Set([...current.switches, ...entry.switches])],
+      },
+    };
+  }, {});
+  const groups = Object.values(groupsByKey);
+
+  return (
+    <div className="mt-3 border-t border-gray-700 pt-3">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <p className="text-[11px] text-gray-400 font-semibold uppercase tracking-wider">Bloqueos activos por host</p>
+        <button
+          onClick={onRefresh}
+          disabled={!available}
+          className="p-1 rounded text-gray-500 hover:text-gray-200 disabled:opacity-40"
+          title="Actualizar bloqueos activos"
+          aria-label="Actualizar bloqueos activos"
+        >
+          <RefreshCw size={12} />
+        </button>
+      </div>
+      {!available ? (
+        <p className="text-[11px] text-gray-500">Agente del anfitrión desconectado; no se puede consultar OVS.</p>
+      ) : blockedHostsError ? (
+        <p className="text-[11px] text-red-400" role="alert">{blockedHostsError}</p>
+      ) : blockedHosts === null ? (
+        <p className="text-[11px] text-gray-500">Consultando reglas de OVS…</p>
+      ) : blockedHosts.length === 0 ? (
+        <p className="text-[11px] text-gray-500">No hay reglas DROP activas del IPS.</p>
+      ) : (
+        <div className="space-y-2">
+          {groups.map((group) => {
+            const confirming = confirmHostId === group.key;
+            const busy = unblockingHostId === group.key;
+            return (
+              <div key={group.key} className="flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-700 rounded px-2.5 py-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-mono text-gray-200 truncate">{group.host?.label || group.host?.name || 'Host no inventariado'}</p>
+                  <p className="text-[10px] text-gray-500 break-all">{group.ips.join(', ')}</p>
+                  <p className="text-[10px] text-gray-500">{group.switches.length} switch(es) con DROP</p>
+                </div>
+                {confirming ? (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={async () => {
+                        if (await onUnblock(group.host?.id || '')) setConfirmHostId(null);
+                      }}
+                      disabled={busy}
+                      className="text-[10px] px-2 py-1 rounded bg-red-700 hover:bg-red-600 text-white disabled:opacity-50"
+                    >
+                      {busy ? 'Liberando…' : 'Confirmar'}
+                    </button>
+                    <button
+                      onClick={() => setConfirmHostId(null)}
+                      disabled={busy}
+                      className="text-[10px] px-2 py-1 rounded border border-gray-600 text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      No
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setConfirmHostId(group.key)}
+                    disabled={!!unblockingHostId || !group.host}
+                    className="flex items-center gap-1 text-[10px] px-2 py-1 rounded border border-amber-700 text-amber-300 hover:bg-amber-900/30 disabled:opacity-50 shrink-0"
+                    title={group.host ? `Eliminar solo las reglas DROP de ${group.host.label || group.host.name}` : 'Host fuera del inventario'}
+                  >
+                    <Unlock size={11} /> Desbloquear host
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // --- Buscador de eventos con filtros ---
 
 const inputClass = 'w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-200 focus:outline-none focus:border-blue-500';
@@ -2507,6 +2604,9 @@ export function MainApp() {
   const closeTerminal = useCallback(() => setTerminalHost(null), []);
   // Modal de limpieza del switch (clean-switch)
   const [cleanOpen, setCleanOpen] = useState(false);
+  const [blockedHosts, setBlockedHosts] = useState(null);
+  const [blockedHostsError, setBlockedHostsError] = useState('');
+  const [unblockingHostId, setUnblockingHostId] = useState('');
   const [addHostOpen, setAddHostOpen] = useState(false);
   // Navegación estilo Issabel (sin router: estado de vista)
   const [view, setView] = useState('dashboard');
@@ -2661,6 +2761,57 @@ export function MainApp() {
       throw e;
     }
   }, [backendBase, logout]);
+
+  const refreshBlockedHosts = useCallback(async () => {
+    try {
+      const result = await api('/api/switch/blocked');
+      if (!Array.isArray(result?.blocked)) {
+        throw new Error('El backend devolvió una lista de bloqueos inválida.');
+      }
+      setBlockedHosts(result.blocked);
+      setBlockedHostsError('');
+      return true;
+    } catch (error) {
+      setBlockedHostsError(error.message || 'No se pudieron consultar las reglas de OVS.');
+      return false;
+    }
+  }, [api]);
+
+  const unblockHost = useCallback(async (hostId) => {
+    setUnblockingHostId(hostId);
+    setBlockedHostsError('');
+    try {
+      const result = await api('/api/switch/unblock', { method: 'POST', body: { host_id: hostId } });
+      if (result?.status !== 'ok' || !Array.isArray(result.blocked_hosts)) {
+        throw new Error('El backend no confirmó el desbloqueo selectivo.');
+      }
+      setBlockedHosts(result.blocked_hosts);
+      setSwitchStatus((previous) => ({
+        ...(previous || {}),
+        blocked: Boolean(result.blocked),
+        updated_at: new Date().toISOString(),
+        reason: result.blocked ? previous?.reason || null : null,
+      }));
+      return true;
+    } catch (error) {
+      setBlockedHostsError(error.message || `No se pudo desbloquear ${hostId}.`);
+      return false;
+    } finally {
+      setUnblockingHostId('');
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (!hostProvisioningAvailable) {
+      return undefined;
+    }
+    const initialFetch = setTimeout(refreshBlockedHosts, 0);
+    const interval = setInterval(refreshBlockedHosts, Math.max(5000, settings.pollInterval));
+    return () => {
+      clearTimeout(initialFetch);
+      clearInterval(interval);
+    };
+  }, [hostProvisioningAvailable, refreshBlockedHosts, settings.pollInterval]);
 
   // Parámetros globales del admin: mandan sobre los locales en esas claves.
   // (Solo tiempos y tamaños; la visibilidad de paneles sigue siendo personal.)
@@ -3568,8 +3719,17 @@ export function MainApp() {
                 <p className="text-[10px] text-gray-600 mt-2 leading-snug">
                   {hostOperationsAvailable
                     ? 'Detiene Ryu, borra los flujos de SDN_Net y lo reinicia en monitoreo.'
-                    : 'La administración del switch se realiza en el anfitrión.'}
+                    : 'La limpieza total se realiza en el anfitrión; los bloqueos individuales se administran aquí.'}
                 </p>
+                <BlockedHostsPanel
+                  available={hostProvisioningAvailable}
+                  blockedHosts={blockedHosts}
+                  blockedHostsError={blockedHostsError}
+                  hosts={hostInventory}
+                  unblockingHostId={unblockingHostId}
+                  onRefresh={refreshBlockedHosts}
+                  onUnblock={unblockHost}
+                />
               </div>
             </div>
           </div>

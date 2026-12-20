@@ -137,7 +137,7 @@ Busca las reglas de prioridad `100` con origen `192.168.1.50`, `192.168.20.50` y
 ./ips_manager.sh clean-switch
 ```
 
-La limpieza retira las reglas del IPS y restablece el estado de bloqueo de la aplicación.
+Para liberar una sola IP, ve en el dashboard a **Servicios y blockchain → Mantenimiento del switch**, localiza la IP en **Bloqueos activos por host** y pulsa **Desbloquear**. Esa acción retira solo su regla DROP y conserva las demás. `clean-switch` sigue disponible para retirar todas las reglas del IPS y restablecer el estado global.
 
 ## Alcance de las categorías
 

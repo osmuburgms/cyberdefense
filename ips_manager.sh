@@ -196,10 +196,20 @@ start_sdn() {
 }
 
 start_host_agent() {
+    local ryu_api_port="${IPS_RYU_API_PORT:-}"
     command_exists python3
     mkdir -p -- "$PROJECT_DIR/logs"
+    if [[ -z "$ryu_api_port" && -f "$DOCKER_DIR/.env" ]]; then
+        ryu_api_port="$(sed -n 's/^IPS_RYU_API_PORT=//p' "$DOCKER_DIR/.env" | tail -n 1)"
+    fi
+    ryu_api_port="${ryu_api_port:-8080}"
+    [[ "$ryu_api_port" =~ ^[0-9]{1,5}$ ]] || fail "IPS_RYU_API_PORT debe ser un puerto TCP válido."
+    (( ryu_api_port >= 1 && ryu_api_port <= 65535 )) || fail "IPS_RYU_API_PORT debe estar entre 1 y 65535."
     if python3 "$HOST_AGENT" --socket "$HOST_AGENT_SOCKET" --check; then
-        return
+        python3 "$HOST_AGENT" \
+            --socket "$HOST_AGENT_SOCKET" \
+            --api-key-file "$STATE_DIR/engine-key" \
+            --stop || fail "No se pudo reiniciar el agente del anfitrión."
     fi
 
     sudo -v
@@ -208,6 +218,7 @@ start_host_agent() {
         --runtime-dir "$STATE_DIR" \
         --base-scenario "$BASE_SCENARIO" \
         --api-key-file "$STATE_DIR/engine-key" \
+        --ryu-api-port "$ryu_api_port" \
         --socket-uid "$IPS_UID" \
         --socket-gid "$IPS_GID" \
         >> "$PROJECT_DIR/logs/host-agent.log" 2>&1 < /dev/null &

@@ -168,6 +168,8 @@ Ejecuta `./ips_manager.sh --help` para ver la lista en el sistema. Los comandos 
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
 
+En **Servicios y blockchain → Mantenimiento del switch**, el dashboard muestra las reglas DROP activas del IPS y permite desbloquear un host sin retirar las reglas de los demás. `./ips_manager.sh clean-switch` se conserva para retirar todas las reglas del IPS de una vez. Consulta la [guía de pruebas de alertas y mitigación](docs/pruebas-dashboard-y-mitigacion.md).
+
 Si ya tenías una configuración local para VNX, ajusta `IPS_MITIGATION_ENABLED=true` en `docker/.env` y ejecuta `./ips_manager.sh start` para usar las imágenes actualizadas.
 
 ### Auditoría local con Solana
@@ -196,7 +198,7 @@ El dashboard requiere autenticación. Las cuentas viven en **MongoDB** (`cyberde
 
 | Rol | Permisos |
 |-----|----------|
-| `operator` | Lectura del sistema, búsqueda y fijación de amenazas. Acceso a la consola y limpieza del switch en ejecución nativa. |
+| `operator` | Lectura del sistema, búsqueda y fijación de amenazas. Acceso a la consola y desbloqueo selectivo de IP; limpieza global del switch en ejecución nativa. |
 | `admin` | Permisos de operador, gestión de usuarios y roles, parámetros globales y borrado de registros. |
 
 Roles implementados:

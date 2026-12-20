@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restricted host-side VNX provisioner exposed to the backend over a Unix socket."""
+"""Restricted host-side VNX and switch agent exposed over a Unix socket."""
 
 import argparse
 import http.client
@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from host_config import HOST_SEGMENTS, host_metadata, validate_host_data
+from host_config import HOST_SEGMENTS, host_metadata, segment_for_ip, validate_host_data
 
 
 MAX_BODY_SIZE = 8192
@@ -92,11 +92,15 @@ class HostProvisioner:
         runtime_dir: Path,
         api_key_file: Path,
         socket_path: Path,
+        ryu_api_port: int = 8080,
     ):
         self.base_scenario = base_scenario
         self.runtime_dir = runtime_dir
         self.api_key_file = api_key_file
         self.socket_path = socket_path
+        if not 1 <= ryu_api_port <= 65535:
+            raise ValueError("El puerto de la API de Ryu debe estar entre 1 y 65535")
+        self.ryu_api_port = ryu_api_port
         self.hosts_file = runtime_dir / "hosts.json"
         self.scenario_file = runtime_dir / "datacenter_sdn.xml"
         self.lock = threading.Lock()
@@ -176,6 +180,72 @@ class HostProvisioner:
             state = "running" if result.returncode == 0 and "RUNNING" in result.stdout.upper() else "stopped"
             hosts.append(host_metadata(data, state))
         return hosts
+
+    def _ryu_request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"X-API-Key": self.api_key}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        connection = http.client.HTTPConnection("127.0.0.1", self.ryu_api_port, timeout=5)
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            raw_body = response.read(65536)
+        except (OSError, http.client.HTTPException, TimeoutError) as error:
+            raise AgentError(503, f"No se puede conectar con Ryu: {error}") from error
+        finally:
+            connection.close()
+
+        try:
+            data = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise AgentError(502, "Ryu devolvió una respuesta inválida") from error
+        if not isinstance(data, dict):
+            raise AgentError(502, "Ryu devolvió una respuesta inválida")
+        if response.status >= 400:
+            raise AgentError(502, str(data.get("error", f"Ryu respondió HTTP {response.status}")))
+        return data
+
+    def list_blocked_ips(self) -> dict:
+        result = self._ryu_request("GET", "/ips/blocked")
+        blocked = result.get("blocked")
+        if result.get("status") != "ok" or not isinstance(blocked, list):
+            raise AgentError(502, "Ryu devolvió una lista de bloqueos inválida")
+        for item in blocked:
+            if not isinstance(item, dict) or not isinstance(item.get("switches"), list):
+                raise AgentError(502, "Ryu devolvió una entrada de bloqueo inválida")
+            try:
+                address = ipaddress.IPv4Address(item.get("ip", ""))
+            except ipaddress.AddressValueError as error:
+                raise AgentError(502, "Ryu devolvió una IP de bloqueo inválida") from error
+            segment = segment_for_ip(str(address))
+            if not segment:
+                raise AgentError(502, f"Ryu reportó una IP fuera de los segmentos SDN: {address}")
+            network = ipaddress.IPv4Network(segment["subnet"])
+            if address in {network.network_address, network.broadcast_address}:
+                raise AgentError(502, f"Ryu reportó una dirección no válida como host: {address}")
+            item["ip"] = str(address)
+        return result
+
+    def unblock_ip(self, payload: dict) -> dict:
+        raw_ip = payload.get("ip") if isinstance(payload, dict) else None
+        if not isinstance(raw_ip, str):
+            raise AgentError(400, "Se requiere una dirección IPv4 válida")
+        try:
+            address = ipaddress.IPv4Address(raw_ip)
+        except ipaddress.AddressValueError as error:
+            raise AgentError(400, "Se requiere una dirección IPv4 válida") from error
+        segment = segment_for_ip(str(address))
+        if not segment:
+            raise AgentError(400, "La IP no pertenece a una subred SDN autorizada")
+        network = ipaddress.IPv4Network(segment["subnet"])
+        if address in {network.network_address, network.broadcast_address}:
+            raise AgentError(400, "La IP indicada no puede corresponder a un host")
+
+        result = self._ryu_request("POST", "/ips/unblock", {"ip": str(address)})
+        if result.get("status") != "unblocked" or result.get("ip") != str(address):
+            raise AgentError(502, "Ryu no confirmó el desbloqueo de la IP")
+        return result
 
     def _rollback_creation(self, name: str, pending_hosts: list[dict], reason: str) -> str:
         try:
@@ -338,6 +408,12 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
             except AgentError as error:
                 self._send_json(error.status, {"detail": str(error)})
             return
+        if path == "/switch/blocked":
+            try:
+                self._send_json(200, self.server.provisioner.list_blocked_ips())
+            except AgentError as error:
+                self._send_json(error.status, {"detail": str(error)})
+            return
         self._send_json(404, {"detail": "Ruta no encontrada"})
 
     def do_POST(self) -> None:
@@ -348,6 +424,14 @@ class RequestHandler(http.server.BaseHTTPRequestHandler):
         if path == "/shutdown":
             self._send_json(202, {"status": "stopping"})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        if path == "/switch/unblock":
+            try:
+                result = self.server.provisioner.unblock_ip(self._read_json())
+            except AgentError as error:
+                self._send_json(error.status, {"detail": str(error)})
+                return
+            self._send_json(200, result)
             return
         if path != "/hosts":
             self._send_json(404, {"detail": "Ruta no encontrada"})
@@ -411,6 +495,7 @@ def main() -> int:
     parser.add_argument("--base-scenario", type=Path)
     parser.add_argument("--runtime-dir", type=Path)
     parser.add_argument("--api-key-file", type=Path)
+    parser.add_argument("--ryu-api-port", type=int, default=8080)
     parser.add_argument("--socket-uid", type=int)
     parser.add_argument("--socket-gid", type=int)
     args = parser.parse_args()
@@ -429,6 +514,7 @@ def main() -> int:
         args.runtime_dir,
         args.api_key_file,
         args.socket,
+        args.ryu_api_port,
     )
     server = UnixHTTPServer(
         str(args.socket),

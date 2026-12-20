@@ -228,10 +228,22 @@ def main_test():
     original_host_agent_request = main.host_agent_request
     original_host_agent_socket = main.HOST_AGENT_SOCKET
     provisioned_hosts = []
+    blocked_ips = [
+        {"ip": "192.168.1.50", "switches": ["0000000000000001"]},
+        {"ip": "192.168.20.50", "switches": ["0000000000000001"]},
+        {"ip": "192.168.30.50", "switches": ["0000000000000001"]},
+        {"ip": "192.168.1.10", "switches": ["0000000000000001"]},
+    ]
 
-    async def fake_host_agent_request(method, path, payload=None):
+    async def fake_host_agent_request(method, path, payload=None, *, timeout=120):
         if method == "GET" and path == "/hosts":
             return list(provisioned_hosts)
+        if method == "GET" and path == "/switch/blocked":
+            return {"status": "ok", "blocked": list(blocked_ips)}
+        if method == "POST" and path == "/switch/unblock":
+            ip = payload["ip"]
+            blocked_ips[:] = [entry for entry in blocked_ips if entry["ip"] != ip]
+            return {"status": "unblocked", "ip": ip}
         if method == "POST" and path == "/hosts":
             host = {
                 "id": payload["name"], "name": payload["name"], "label": payload["name"],
@@ -269,6 +281,30 @@ def main_test():
         check("IP dinámica duplicada -> 409", r.status_code == 409)
         r = c.post("/api/hosts", headers=h, json={**body, "ip": "192.168.30.13"})
         check("IP fuera del segmento -> 422", r.status_code == 422)
+
+        r = c.get("/api/switch/blocked", headers=operator_headers)
+        check("operador consulta bloqueos activos", r.status_code == 200 and len(r.json()["blocked"]) == 4, r.text[:150])
+        r = c.post("/api/switch/unblock", headers=operator_headers, json={"host_id": "attacker"})
+        check(
+            "operador desbloquea solo el host seleccionado",
+            r.status_code == 200
+            and r.json()["blocked"] is True
+            and r.json()["unblocked_ips"] == ["192.168.1.50", "192.168.20.50", "192.168.30.50"]
+            and [entry["ip"] for entry in r.json()["blocked_hosts"]] == ["192.168.1.10"],
+            r.text[:150],
+        )
+        r = c.post("/api/switch/unblock", headers=operator_headers, json={"host_id": "attacker"})
+        check("host ya liberado no cambia el switch", r.status_code == 409, r.text[:150])
+        r = c.post("/api/switch/unblock", headers=operator_headers, json={"host_id": "unknownhost"})
+        check("host fuera del inventario rechazado", r.status_code == 404, r.text[:150])
+        r = c.post("/api/switch/unblock", headers=operator_headers, json={"host_id": "server1"})
+        check(
+            "el último desbloqueo limpia el estado global",
+            r.status_code == 200
+            and r.json()["blocked"] is False
+            and main.status_collection.docs["network"]["blocked"] is False,
+            r.text[:150],
+        )
     finally:
         main.host_agent_request = original_host_agent_request
         main.HOST_AGENT_SOCKET = original_host_agent_socket

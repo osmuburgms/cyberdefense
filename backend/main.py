@@ -738,6 +738,10 @@ class AlertModel(BaseModel):
     action_taken: str
 
 
+class SwitchUnblockModel(BaseModel):
+    host_id: str = Field(min_length=2, max_length=32, pattern=r"^[a-z][a-z0-9-]{1,31}$")
+
+
 class ExecRequest(BaseModel):
     host: str
     command: str
@@ -1378,6 +1382,105 @@ async def clear_switch_status(_auth=Depends(engine_or_user)):
         upsert=True,
     )
     return {"status": "ok", "blocked": False}
+
+
+async def _read_blocked_ips() -> list[dict]:
+    if not HOST_AGENT_SOCKET:
+        raise HTTPException(status_code=503, detail="El agente de red no está configurado")
+    try:
+        result = await host_agent_request("GET", "/switch/blocked", timeout=8)
+    except HostAgentError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="El agente devolvió una respuesta inválida")
+    blocked = result.get("blocked")
+    if result.get("status") != "ok" or not isinstance(blocked, list):
+        raise HTTPException(status_code=502, detail="El agente devolvió una lista de bloqueos inválida")
+    return blocked
+
+
+async def _sync_switch_blocked_state(blocked: list[dict]) -> None:
+    is_blocked = bool(blocked)
+    current = await status_collection.find_one({"_id": "network"})
+    if current and current.get("blocked", False) == is_blocked:
+        return
+    await status_collection.update_one(
+        {"_id": "network"},
+        {
+            "$set": {
+                "blocked": is_blocked,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "reason": current.get("reason") if is_blocked and current else None,
+            }
+        },
+        upsert=True,
+    )
+
+
+@app.get("/api/switch/blocked")
+async def list_switch_blocked_ips(_user: dict = Depends(get_current_user)):
+    blocked = await _read_blocked_ips()
+    await _sync_switch_blocked_state(blocked)
+    return {"status": "ok", "blocked": blocked}
+
+
+@app.post("/api/switch/unblock")
+async def unblock_switch_host(body: SwitchUnblockModel, _user: dict = Depends(get_current_user)):
+    if not HOST_AGENT_SOCKET:
+        raise HTTPException(status_code=503, detail="El agente de red no está configurado")
+
+    hosts = _static_hosts_response()
+    try:
+        dynamic_hosts = await host_agent_request("GET", "/hosts", timeout=8)
+    except HostAgentError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail) from error
+    if not isinstance(dynamic_hosts, list):
+        raise HTTPException(status_code=502, detail="El agente devolvió un inventario inválido")
+    hosts.extend(dynamic_hosts)
+    selected_host = next((host for host in hosts if host.get("id") == body.host_id), None)
+    if not selected_host:
+        raise HTTPException(status_code=404, detail="Host no encontrado en la topología")
+
+    host_ips = {
+        str(ip)
+        for ip in selected_host.get("ips", [selected_host.get("ip")])
+        if ip
+    }
+    active_ips = {
+        item["ip"]
+        for item in await _read_blocked_ips()
+        if isinstance(item, dict) and item.get("ip") in host_ips
+    }
+    if not active_ips:
+        raise HTTPException(status_code=409, detail="El host seleccionado no tiene reglas DROP activas")
+
+    unblocked_ips = []
+    for ip in sorted(active_ips):
+        try:
+            result = await host_agent_request(
+                "POST",
+                "/switch/unblock",
+                {"ip": ip},
+                timeout=10,
+            )
+        except HostAgentError as error:
+            if unblocked_ips:
+                detail = f"Desbloqueo parcial de {body.host_id}: liberadas {', '.join(unblocked_ips)}; falló {ip}: {error.detail}"
+                raise HTTPException(status_code=502, detail=detail) from error
+            raise HTTPException(status_code=error.status, detail=error.detail) from error
+        if not isinstance(result, dict) or result.get("status") != "unblocked":
+            raise HTTPException(status_code=502, detail=f"El agente no confirmó el desbloqueo de {ip}")
+        unblocked_ips.append(ip)
+
+    blocked = await _read_blocked_ips()
+    await _sync_switch_blocked_state(blocked)
+    return {
+        "status": "ok",
+        "host_id": body.host_id,
+        "unblocked_ips": unblocked_ips,
+        "blocked": bool(blocked),
+        "blocked_hosts": blocked,
+    }
 
 
 # ---------------------------------------------------------------------------
