@@ -52,7 +52,7 @@
 <circle cx="94" cy="596.0" r="22" fill="#dff0e6" stroke="#48566a" stroke-width="1.3"/>
 <g transform="translate(94,596.0) scale(0.9166666666666666)"><rect x="-10" y="-10" width="20" height="20" rx="3" fill="none" stroke="#26323f" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M-5,-10 V-15 M0,-10 V-15 M5,-10 V-15 M-5,10 V15 M0,10 V15 M5,10 V15 M-10,-5 H-15 M-10,0 H-15 M-10,5 H-15 M10,-5 H15 M10,0 H15 M10,5 H15" fill="none" stroke="#26323f" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><text x="0" y="4" font-size="10" font-weight="bold" text-anchor="middle" fill="#26323f">IA</text></g>
 <text x="130" y="592.0" font-size="17" font-weight="bold" font-style="normal" text-anchor="start" fill="#26323f">Motor de IA</text>
-<text x="130" y="616.0" font-size="14" font-weight="normal" font-style="normal" text-anchor="start" fill="#5b6b80">Scapy + LightGBM · 78 características</text>
+<text x="130" y="616.0" font-size="14" font-weight="normal" font-style="normal" text-anchor="start" fill="#5b6b80">Scapy + LightGBM · 77 características</text>
 <rect x="639" y="544" width="450" height="112" rx="9" fill="#1b2533" opacity="0.10"/>
 <rect x="636" y="540" width="450" height="112" rx="9" fill="#ffffff" stroke="#48566a" stroke-width="1.4"/>
 <circle cx="674" cy="596.0" r="22" fill="#dff0e6" stroke="#48566a" stroke-width="1.3"/>

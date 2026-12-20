@@ -51,6 +51,7 @@ BoldItalicFont=arialbi.ttf,
 \counterwithout{figure}{chapter}
 \counterwithout{table}{chapter}
 \usepackage{float}
+\raggedbottom
 \usepackage{changepage}
 \usepackage{subcaption}
 
@@ -59,6 +60,21 @@ BoldItalicFont=arialbi.ttf,
 
 \usepackage{booktabs} % para los comandos toprule, midrule, cmidrule y bottomrule: líneas horizontales de las tablas
 \usepackage{threeparttable} % Entorno para las notas a pie de tabla
+\usepackage{tabularx} % Tablas que ocupan todo el ancho del texto
+
+%--- Formato uniforme de tablas y figuras ---%
+% Leyenda con el mismo aspecto en ambas ("Tabla 1: ..." / "Figura 1: ...").
+\captionsetup{labelsep=colon,justification=centering,singlelinecheck=true,skip=8pt}
+% Columnas: Y = texto ajustable a la izquierda; C = texto centrado de ancho fijo.
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+% Estilo común de las tablas: tamaño de letra, interlineado.
+\newcommand{\estilotabla}{\centering\footnotesize\linespread{1}\selectfont\setlength{\tabcolsep}{6pt}\setlength{\extrarowheight}{3pt}\renewcommand{\arraystretch}{1.3}}
+\newcommand{\encabezado}{}
+\newcolumntype{B}{!{\color{black}\vrule width 0.8pt}}
+\newcolumntype{V}{!{\color{black!35}\vrule width 0.4pt}}
+\newcommand{\lfuerte}{\arrayrulecolor{black}\specialrule{0.8pt}{0pt}{0pt}}
+\newcommand{\lfina}{\arrayrulecolor{black!35}\specialrule{0.4pt}{0pt}{0pt}}
 
 %--- Paquete algorithm y personalizaciones ---%
 \usepackage{algorithm,algorithmic}
@@ -120,7 +136,8 @@ BoldItalicFont=arialbi.ttf,
 \renewcommand{\thetable}{\textbf{\arabic{table}}}
 
 % En el front-end al final de los usepackages
-\usepackage[natbib=true,backend=biber,sorting=nyt,style=apa]{biblatex}
+% Citas numéricas ([1], [2]...), numeradas en orden de aparición.
+\usepackage[natbib=true,backend=biber,sorting=none,style=numeric]{biblatex}
 \renewcommand*{\bibfont}{\fontsize{10}{12}\selectfont}
 
 % add your references to this file
@@ -186,10 +203,7 @@ BoldItalicFont=arialbi.ttf,
 % TABLAS, FIGURAS, EXPRESIONES MATEMÁTICAS Y ALGORITMOS
 \include*{cap01}
 % CONTENIDOS DEL TFG
-% En el capítulo 2 no se estira el espacio vertical para igualar los pies de página.
-\raggedbottom
 \include*{cap02}
-\flushbottom
 % REFERENCES
 %\include*{cap03}
 % CONCLUSIONES Y LÍNEAS FUTURAS DE TRABAJO

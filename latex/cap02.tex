@@ -9,107 +9,124 @@
 %  Figuras: recursos/fig_*.svg (se generan con recursos/gen_diagramas.py y
 %  "make" las convierte a PDF). El diagrama de arquitectura es
 %  recursos/CyberDefense_despues_diagrama.svg.
-%  Figuras y tablas breves usan [H]; la matriz de riesgos se divide entre páginas.
+%  Figuras y tablas usan [H] (paquete float) para quedar fijas en su sitio.
 % =====================================================================
 
-El presente capítulo expone la metodología con la que se diseña y se evaluará la plataforma de ciberdefensa propuesta en el Capítulo~\ref{chapter:introduction}. El problema abordado es de carácter aplicado: dotar al Centro de Datos de la FIEC de una capacidad de detección y de respuesta automática sobre su red programable. Por esta razón, el trabajo se orienta al desarrollo tecnológico. Las decisiones de diseño parten de requisitos derivados de las necesidades operativas identificadas, se justifican frente a las alternativas disponibles y se verifican mediante un experimento controlado, cuyas variables y criterios de aceptación se establecen antes de su ejecución.
+El presente capítulo expone la metodología con la que se diseña y se evaluará la plataforma de ciberdefensa propuesta en el capítulo~\ref{chapter:introduction}. El problema abordado es de carácter aplicado: dotar al Centro de Datos de la FIEC de una capacidad de detección y de respuesta automática sobre su red programable. Por esta razón, el trabajo se orienta al desarrollo tecnológico. Las decisiones de diseño parten de requisitos derivados de las necesidades operativas identificadas, se justifican frente a las alternativas disponibles y se verifican mediante un experimento controlado, cuyas variables y criterios de aceptación se establecen antes de su ejecución.
 
-La evaluación del prototipo combina dos perspectivas complementarias. La primera es técnica y mide, en un laboratorio virtual que reproduce el segmento de red del cliente, la capacidad de detección del modelo de inteligencia artificial, el tiempo de respuesta, la efectividad de la mitigación y su impacto sobre el tráfico legítimo. La segunda es la percepción de los usuarios, que se recoge mediante una encuesta de satisfacción, pues una herramienta de seguridad solo resulta útil si quienes la operan pueden interpretar sus alertas y confiar en las acciones que ejecuta.
+La evaluación del prototipo combina dos técnicas complementarias: una cuantitativa y otra subjetiva. La técnica cuantitativa mide, en un laboratorio virtual que reproduce el segmento de red del cliente, la capacidad de detección del modelo de inteligencia artificial, el tiempo de respuesta, la efectividad de la mitigación y su impacto sobre el tráfico legítimo. La técnica subjetiva recoge la percepción de los usuarios mediante una encuesta de satisfacción, pues una herramienta de seguridad solo resulta útil si quienes la operan pueden interpretar sus alertas y confiar en las acciones que ejecuta. Como esta segunda técnica se basa en opiniones expresadas en una escala de valoración, es de carácter cualitativo y se interpreta como un complemento de las métricas técnicas, no como un sustituto.
 
-El capítulo se organiza de la siguiente manera. La Sección~\ref{sec:requisitos} define los requisitos de la plataforma y la Sección~\ref{sec:alternativas} justifica las tecnologías seleccionadas. Las secciones~\ref{sec:arquitectura} a~\ref{sec:ia} documentan el diseño: la arquitectura, los mecanismos de control, seguridad y registro, el modelo de base de datos y el módulo de inteligencia artificial. La Sección~\ref{sec:riesgos} analiza los riesgos del proyecto. Por último, las secciones~\ref{sec:variables} a~\ref{sec:satisfaccion} definen las variables de estudio, el diseño experimental y la evaluación de la satisfacción del usuario, cuyos resultados se presentan en el Capítulo~3.
+El capítulo se organiza de la siguiente manera: la sección~\ref{sec:requisitos} define los requisitos de la plataforma y la sección~\ref{sec:alternativas} justifica las tecnologías seleccionadas. Las secciones~\ref{sec:arquitectura} a~\ref{sec:ia} documentan el diseño: la arquitectura, los mecanismos de control, seguridad y registro, el modelo de base de datos y el módulo de inteligencia artificial. La sección~\ref{sec:riesgos} analiza los riesgos del proyecto. Por último, las secciones~\ref{sec:variables} a~\ref{sec:satisfaccion} definen las variables de estudio, el diseño experimental y la evaluación de la satisfacción del usuario, cuyos resultados se presentan en el capítulo~3.
 
 % ---------------------------------------------------------------------------
 \section{Análisis de requisitos}
 \label{sec:requisitos}
 
-La definición de requisitos parte de los vacíos operativos descritos en el Capítulo~\ref{chapter:introduction}: la monitorización fragmentada de la red, los controles de mitigación manuales, la ausencia de análisis automatizado y de un registro auditable de los incidentes, la falta de un inventario estructurado de activos y de un módulo de reglas de tráfico, y la inexistencia de un canal de notificación al equipo de soporte. Cada vacío se tradujo en uno o más requisitos, de modo que el diseño y la evaluación posteriores resulten trazables a un problema concreto y no a características deseables en abstracto.
+La definición de requisitos parte de los vacíos operativos descritos en el capítulo~\ref{chapter:introduction}: la monitorización fragmentada de la red, los controles de mitigación manuales, la ausencia de análisis automatizado y de un registro auditable de los incidentes, la falta de un inventario estructurado de activos y de un módulo de reglas de tráfico, y la inexistencia de un canal de notificación al equipo de soporte. Cada vacío se tradujo en uno o más requisitos, de modo que el diseño y la evaluación posteriores resulten trazables a un problema concreto y no a características deseables en abstracto.
+
+Los requisitos funcionales describen lo que la plataforma debe hacer y se agrupan en cuatro conjuntos, según la parte del ciclo de ciberdefensa que atiende cada uno.
+
+El primer grupo, de captura y análisis del tráfico, comprende los requisitos RF1 y RF2. La plataforma captura el tráfico del segmento de red y lo agrupa en flujos para su análisis en tiempo real (RF1), y clasifica cada flujo como benigno o como un tipo de ataque mediante un modelo de aprendizaje automático (RF2).
+
+El segundo grupo, de respuesta y registro de amenazas, reúne los requisitos RF3, RF4, RF5 y RF12. Las amenazas confirmadas se mitigan de forma automática mediante reglas de flujo instaladas en el switch programable (RF3). Cada alerta se guarda en una base de datos persistente con el atacante, la víctima, el puerto, la confianza, la acción ejecutada y la marca de tiempo (RF4), y los incidentes se conservan además en un registro auditable e inalterable (RF5). Tanto el informe de incidentes como la notificación incluyen recomendaciones de mitigación y prevención, según el tipo de ataque y los servicios del equipo afectado (RF12).
+
+El tercer grupo, de interfaz y operación del aplicativo, incluye los requisitos RF6, RF7 y RF8. El panel web ofrece una vista unificada con indicadores, topología, eventos, gráficas y estado del switch (RF6). El acceso se autentica y las funciones se restringen según el rol del usuario, operador o administrador, lo que incluye la gestión de cuentas (RF7). Además, el equipo de soporte de TI recibe una notificación por correo, con una severidad mínima configurable y sin avisos duplicados (RF8).
+
+El cuarto grupo, de gestión de activos y políticas de seguridad, corresponde a los requisitos RF9, RF10 y RF11. El inventario de activos permite dar de alta, editar, consultar, dar de baja y buscar equipos, con su nombre, IP, MAC, área, segmento, tipo, sistema operativo, ubicación, propietario y criticidad, y relacionar cada equipo con sus eventos (RF9). Los equipos también se importan de forma masiva desde archivos JSON, YAML, XML, XLSX y CSV, con una plantilla y un modo de verificación previa o simulación (RF10). Por último, las reglas de tráfico se gestionan por equipo, grupo o segmento, con puerto, protocolo y destino, con acciones de permitir, bloquear, alertar o limitar, y con prioridad y vigencia (RF11).
+
+Los requisitos no funcionales, presentados en la Tabla~\ref{tbl:rnf}, establecen las condiciones de calidad y las restricciones que debe respetar la solución en materia de seguridad, desempeño, modularidad, reproducibilidad, licenciamiento, no intrusión y recursos de cómputo. Entre ellos destaca la no intrusión (RNF6): la plataforma opera sin alterar las políticas ya instaladas en la red del Centro de Datos, y solo aplica reglas sobre tráfico productivo con la autorización escrita del cliente.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.0}
-\caption{{\fontsize{11pt}{13}\selectfont Requisitos funcionales}}
-\label{tbl:rf}
-\begin{tabular}{@{}L{1.1cm}L{14.7cm}@{}}
-\textbf{ID} & \textbf{Requisito} \\
-RF1 & Capturar el tráfico del segmento de red y agruparlo en flujos para su análisis en tiempo real. \\
-RF2 & Clasificar cada flujo como benigno o como un tipo de ataque mediante un modelo de aprendizaje automático. \\
-RF3 & Mitigar automáticamente las amenazas confirmadas mediante reglas de flujo instaladas en el switch programable. \\
-RF4 & Registrar cada alerta con atacante, víctima, puerto, confianza, acción ejecutada y marca de tiempo en una base de datos persistente. \\
-RF5 & Mantener un registro auditable e inalterable de los incidentes de seguridad. \\
-RF6 & Ofrecer un panel web con vista unificada: indicadores, topología, eventos, gráficas y estado del switch. \\
-RF7 & Autenticar a los usuarios y restringir las funciones según su rol (operador, administrador), incluida la gestión de cuentas. \\
-RF8 & Notificar por correo al equipo de soporte de TI, con severidad mínima configurable y sin enviar avisos duplicados. \\
-RF9 & Gestionar el inventario de activos (alta, edición, consulta, baja y búsqueda) con nombre, IP, MAC, área, segmento, tipo, sistema operativo, ubicación, propietario y criticidad, y relacionar cada equipo con sus eventos. \\
-RF10 & Importar equipos de forma masiva desde archivos JSON, YAML, XML, XLSX y CSV, con plantilla y modo de verificación previa (simulación). \\
-RF11 & Gestionar reglas de tráfico por equipo, grupo o segmento, puerto, protocolo y destino, con acciones de permitir, bloquear, alertar o limitar, y con prioridad y vigencia. \\
-RF12 & Incluir recomendaciones de mitigación y prevención en el informe de incidentes y en la notificación, según el tipo de ataque y los servicios del equipo afectado. \\
-\end{tabular}
-\end{table}
-
-\newpage
-Los requisitos funcionales de la Tabla~\ref{tbl:rf} describen lo que la plataforma debe hacer. Los seis primeros (RF1 a RF6) conforman el ciclo central de detección y respuesta, desde la captura del tráfico hasta su visualización por el operador; RF7 y RF8 corresponden a la operación cotidiana, es decir, al acceso y a la notificación; y RF9 a RF12 a la gestión de activos y de políticas de seguridad.
-
-\begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Requisitos no funcionales}}
+\estilotabla
+\caption{Requisitos no funcionales}
 \label{tbl:rnf}
-\begin{tabular}{@{}L{1.3cm}L{3.2cm}L{9.4cm}@{}}
-\textbf{ID} & \textbf{Atributo} & \textbf{Requisito} \\
+\begin{tabularx}{\textwidth}{BlVlVYB}
+\lfuerte
+\encabezado \textbf{ID} & \textbf{Atributo} & \textbf{Requisito} \\
+\lfuerte
 RNF1 & Seguridad & Contraseñas almacenadas solo como hash, sesiones firmadas, secretos fuera del repositorio y permisos verificados en el backend, no solo ocultos en la interfaz. \\
-RNF2 & Desempeño & Detección y mitigación dentro de los tiempos de aceptación de la Sección~\ref{sec:variables}, sin degradar de forma apreciable el tráfico legítimo. \\
+\lfina
+RNF2 & Desempeño & Detección y mitigación dentro de los tiempos de aceptación de la sección~\ref{sec:variables}, sin degradar de forma apreciable el tráfico legítimo. \\
+\lfina
 RNF3 & Modularidad & Componentes desacoplados que se reinician de forma independiente y se comunican mediante interfaces documentadas. \\
+\lfina
 RNF4 & Reproducibilidad & Instalación automatizada, versiones de dependencias fijadas y escenario de red declarativo. \\
+\lfina
 RNF5 & Licenciamiento & Uso exclusivo de software de código abierto o sin costo de licencia. \\
+\lfina
 RNF6 & No intrusión & No modificar las políticas ni las listas de control de acceso ya instaladas en el Centro de Datos; aplicar reglas sobre tráfico productivo solo con autorización escrita del cliente. \\
+\lfina
 RNF7 & Recursos & Ejecutarse en un servidor de 2 vCPU, 16~GB de RAM y 500~GB de almacenamiento. \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
-
-Los requisitos no funcionales de la Tabla~\ref{tbl:rnf} establecen las condiciones de calidad y las restricciones que debe respetar la solución en materia de seguridad, desempeño, modularidad, reproducibilidad, licenciamiento, no intrusión y recursos de cómputo. Entre ellos destaca la no intrusión (RNF6): la plataforma opera sin alterar las políticas ya instaladas en la red del Centro de Datos, y solo aplica reglas sobre tráfico productivo con la autorización escrita del cliente.
 
 % ---------------------------------------------------------------------------
 \section{Selección de tecnologías}
 \label{sec:alternativas}
 
-La plataforma se construye exclusivamente con software de código abierto. Para cada componente crítico se evaluaron alternativas conforme a tres criterios: su adecuación a la función requerida, su facilidad de integración con el resto de la plataforma y el esfuerzo que supone su despliegue y operación. La Tabla~\ref{tbl:alternativas} resume las alternativas consideradas y la decisión adoptada, que se justifica en las subsecciones siguientes. El modelo de detección se trata aparte, pues el proyecto adopta LightGBM como único modelo de inteligencia artificial.
+La plataforma se construye con software de código abierto o de uso gratuito, de acuerdo con el requisito RNF5. Para cada componente crítico se evaluaron las alternativas disponibles conforme a cuatro criterios. El primero es la adecuación funcional, es decir, que la herramienta cumpla la función que exige el requisito al que responde. El segundo es la integración, entendida como la facilidad para acoplarse al resto de la plataforma, que está desarrollada en Python, sin construir adaptadores extensos. El tercero es el despliegue y la operación: el esfuerzo de instalación y mantenimiento, y el consumo de recursos dentro del servidor previsto (RNF7). El cuarto es que sea de código abierto, es decir, que se distribuya con una licencia que permita usarla, estudiarla y modificarla sin costo; cuando la licencia no está aprobada por la Open Source Initiative, la herramienta se califica como parcial.
+
+La Tabla~\ref{tbl:alternativas} presenta la valoración de cada alternativa frente a estos criterios. La letra X indica que el criterio se cumple, la letra P que se cumple de forma parcial y el guion que no se cumple; la alternativa elegida aparece en negrita. Las subsecciones siguientes justifican cada decisión. El modelo de detección se trata aparte, pues el proyecto adopta LightGBM como único modelo de inteligencia artificial.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Alternativas tecnológicas evaluadas y decisión adoptada}}
+\estilotabla
+\caption{Valoración de las alternativas tecnológicas evaluadas}
 \label{tbl:alternativas}
-\begin{tabular}{@{}L{2.7cm}L{4.8cm}L{4.1cm}L{3.2cm}@{}}
-\textbf{Componente} & \textbf{Alternativas consideradas} & \textbf{Criterio determinante} & \textbf{Decisión} \\
-Sensor de tráfico & Scapy; Zeek; Suricata & Control total sobre las características de flujo que consume el modelo & Scapy \\
-Controlador SDN & Ryu; ONOS; OpenDaylight & Integración con Python y OpenFlow 1.3, y simplicidad de despliegue & Ryu \\
-Registro auditable & Encadenamiento de hashes local; cadena de bloques (Solana) & Evidencia verificable fuera de la base de datos operativa & Solana (programa Memo), junto con MongoDB \\
-Entorno de pruebas & VNX con LXC; Mininet & Hosts completos y escenario declarativo reproducible & VNX con LXC y Open vSwitch \\
-\end{tabular}
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{2.3cm}VYV*{4}{C{1.7cm}}B}
+\lfuerte
+\encabezado \textbf{Componente} & \textbf{Alternativa} & \textbf{Adecuación funcional} & \textbf{Integración} & \textbf{Despliegue y operación} & \textbf{Código abierto} \\
+\lfuerte
+\multirow{3}{2.1cm}{Sensor de tráfico} & \textbf{Scapy} & X & X & P & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & Zeek & P & P & P & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & Suricata & -- & P & P & X \\
+\lfina
+\multirow{3}{2.1cm}{Controlador SDN} & \textbf{Ryu} & X & X & X & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & ONOS & X & P & P & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & OpenDaylight & X & P & P & X \\
+\lfina
+\multirow{2}{2.1cm}{Registro auditable} & Encadenamiento de hashes local & P & X & X & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & \textbf{Cadena de bloques (Solana, programa Memo)} & X & X & P & X \\
+\lfina
+\multirow{2}{2.1cm}{Red de laboratorio} & Mininet & P & X & X & X \\
+\arrayrulecolor{black!35}\cline{2-6}
+ & \textbf{VNX con LXC y Open vSwitch} & X & X & P & X \\
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Sensor de tráfico}
 
-Zeek y Suricata son herramientas consolidadas de monitorización de redes: la primera genera registros de conexión y eventos mediante scripts \parencite{paxson1999,zeekdocs}, y la segunda aplica reglas de detección por firmas \parencite{suricata}. Sin embargo, ninguna entrega de forma nativa el conjunto de 78 características de flujo con el que se entrena el modelo, por lo que sería necesario desarrollar un extractor adicional. Scapy, en cambio, es una biblioteca de Python para el análisis de paquetes \parencite{scapydocs} que permite construir ese extractor directamente, calcular las características según las definiciones de CICFlowMeter \parencite{lashkari2017} y mantener un único componente de captura y análisis. Su principal limitación es el rendimiento ante tráfico muy elevado, razón por la cual el consumo de recursos del sensor se incluye entre las variables medidas. Zeek y Suricata quedan como complementos posibles para trabajo futuro.
+Zeek y Suricata son herramientas consolidadas de monitorización de redes: la primera genera registros de conexión y eventos mediante scripts \parencite{paxson1999,zeekdocs}, y la segunda aplica reglas de detección por firmas \parencite{suricata}. Ambas son de código abierto, con licencias BSD y GPL-2.0, respectivamente \parencite{zeekrepo,suricatarepo}. Sin embargo, ninguna entrega de forma nativa el conjunto de 77 características de flujo con el que se entrena el modelo, por lo que sería necesario desarrollar un extractor adicional. Scapy, en cambio, es una biblioteca de Python para el análisis de paquetes \parencite{scapydocs} que permite construir ese extractor directamente, calcular las características según las definiciones de CICFlowMeter \parencite{lashkari2017} y mantener un único componente de captura y análisis. Su principal limitación es el rendimiento ante tráfico muy elevado, razón por la cual el consumo de recursos del sensor se incluye entre las variables medidas. Zeek y Suricata quedan como complementos posibles para trabajo futuro.
 
 \subsection{Modelo de detección}
 
-Para la capa de análisis se adopta LightGBM, una implementación eficiente de \emph{gradient boosting} sobre árboles de decisión \parencite{lightgbm2017}. La elección responde a tres razones. En primer lugar, el problema es de clasificación sobre datos tabulares, las características estadísticas de cada flujo, ámbito en el que los métodos basados en árboles son frecuentes en la literatura sobre detección de intrusiones \parencite{buczak2016,khraisat2019}. En segundo lugar, un clasificador supervisado multiclase no solo detecta la anomalía, sino que identifica el tipo de ataque, información indispensable para las notificaciones, las recomendaciones y el registro del incidente (RF2, RF8 y RF12). En tercer lugar, su entrenamiento basado en histogramas permite trabajar con más de un millón de flujos con un consumo de recursos moderado y produce un modelo compacto que se carga directamente en el motor de detección. El diseño del módulo se describe en la Sección~\ref{sec:ia}.
+Para la capa de análisis se adopta LightGBM, una implementación eficiente de \emph{gradient boosting} sobre árboles de decisión \parencite{lightgbm2017}. La elección responde a tres razones. En primer lugar, el problema es de clasificación sobre datos tabulares, las características estadísticas de cada flujo, ámbito en el que los métodos basados en árboles son frecuentes en la literatura sobre detección de intrusiones \parencite{buczak2016,khraisat2019}. En segundo lugar, un clasificador supervisado multiclase no solo detecta la anomalía, sino que identifica el tipo de ataque, información indispensable para las notificaciones, las recomendaciones y el registro del incidente (RF2, RF8 y RF12). En tercer lugar, su entrenamiento basado en histogramas permite trabajar con más de un millón de flujos con un consumo de recursos moderado y produce un modelo compacto que se carga directamente en el motor de detección. El diseño del módulo se describe en la sección~\ref{sec:ia}.
 
 \subsection{Controlador y conmutador SDN}
 
-Ryu es un marco de código abierto escrito en Python, basado en componentes, que soporta OpenFlow 1.3 y ofrece una interfaz REST sencilla de extender \parencite{kubo2014ryu,ryudocs}. ONOS y OpenDaylight son plataformas en Java orientadas a despliegues de mayor escala, con arquitecturas distribuidas y modulares, pero con una complejidad de instalación y operación superior a la que requiere un segmento de laboratorio \parencite{berde2014onos,khattak2014odl,bondkovskii2016}. Dado que el backend y el motor de detección están escritos en Python, Ryu permite compartir lenguaje y dependencias. Como conmutador se emplea Open vSwitch, que implementa OpenFlow sobre entornos virtualizados \parencite{openvswitch2015,mckeown2008openflow}.
+Ryu es un marco de código abierto escrito en Python, basado en componentes, que soporta OpenFlow 1.3 y ofrece una interfaz REST sencilla de extender \parencite{kubo2014ryu,ryudocs}. ONOS y OpenDaylight son plataformas en Java orientadas a despliegues de mayor escala, con arquitecturas distribuidas y modulares, pero con una complejidad de instalación y operación superior a la que requiere un segmento de laboratorio \parencite{berde2014onos,khattak2014odl,bondkovskii2016}. Ambas son de código abierto: ONOS con licencia Apache 2.0 \parencite{onosrepo} y OpenDaylight con la Eclipse Public License \parencite{odlrepo}. Dado que el backend y el motor de detección están escritos en Python, Ryu permite compartir lenguaje y dependencias. Como conmutador se emplea Open vSwitch, que implementa OpenFlow sobre entornos virtualizados \parencite{openvswitch2015,mckeown2008openflow}.
 
 \subsection{Registro auditable}
 
 Un encadenamiento de hashes mantenido por la propia plataforma es sencillo, pero su confiabilidad depende de quien custodia el archivo. Una cadena de bloques, en cambio, ofrece un libro mayor de solo adición verificable por terceros \parencite{nakamoto2008}. Se seleccionó Solana por la baja latencia de confirmación de sus transacciones \parencite{solanawp} y por su programa Memo, que permite escribir un texto arbitrario en el libro mayor sin desarrollar un contrato inteligente. Cada alerta se almacena además en MongoDB, que constituye la fuente operativa de consulta, de modo que la cadena de bloques actúa como respaldo verificable de la evidencia.
 
-\subsection{Entorno de pruebas}
+\subsection{Implementación de la red de laboratorio}
 
-Mininet es una herramienta difundida para emular redes SDN en la que los hosts son procesos aislados \parencite{lantz2010}. VNX, por su parte, permite describir el escenario completo en un archivo XML y desplegarlo con contenedores LXC \parencite{vnxdocs}, de modo que cada host es un sistema Ubuntu completo en el que se ejecutan las herramientas reales de ataque. Se eligió VNX por la reproducibilidad del escenario y por la fidelidad de los hosts, integrado con Open vSwitch como conmutador SDN.
+Para montar la red del laboratorio donde se ejecutan los ataques se consideraron dos enfoques: emularla con Mininet o implementar una red lo más cercana posible a una red real. El primero consiste en emular la red con Mininet, una herramienta difundida para redes SDN en la que cada host es un proceso aislado que comparte el núcleo del sistema operativo con los demás \parencite{lantz2010}. Es liviana y rápida de desplegar, pero sus hosts no son equipos completos: los servicios, las herramientas de ataque y el comportamiento de la pila de red se parecen menos a los de un servidor real.
+
+El segundo es la implementación de una red real, en la que cada equipo es un sistema operativo completo, con su propia pila de red, sus servicios y sus herramientas. En este caso VNX permite describir el escenario completo en un archivo XML y desplegarlo con contenedores LXC \parencite{vnxdocs,lxcdocs}, de modo que cada host es un sistema Ubuntu independiente, conectado a un conmutador Open vSwitch gobernado por el mismo controlador Ryu que se usará en producción. Se eligió este enfoque porque el tráfico que generan nmap, hydra, hping3 y slowhttptest, y el que atraviesa el switch, es el de equipos reales y no el de procesos emulados, lo que acerca los flujos capturados a los del Centro de Datos y da más validez a la evaluación del modelo. Además, el escenario declarativo se repite sin cambios en cada corrida.
+
+VNX y LXC se emplean únicamente para construir el laboratorio. La plataforma no depende de ellos: en el Centro de Datos el sensor recibe el tráfico por el puerto espejo del switch y el controlador administra el segmento SDN del cliente, mientras que el motor de detección, el backend y el panel son los mismos que se ejecutan en el laboratorio, con la única diferencia de la interfaz de captura. El laboratorio es, por tanto, una réplica del segmento de red y no una parte del producto.
+
+\subsection{Software de código abierto empleado}
+
+Los componentes de la plataforma son de código abierto o de uso gratuito. La captura de tráfico se realiza con Scapy \parencite{scapydocs}, que se distribuye bajo licencia GPL-2.0, y la clasificación con LightGBM \parencite{lightgbm2017}, de licencia MIT. El controlador Ryu \parencite{ryudocs} y el conmutador Open vSwitch \parencite{openvswitch2015} se publican bajo licencia Apache 2.0. El backend se desarrolla con FastAPI \parencite{fastapidocs} y el panel web con React \parencite{reactdocs}, ambos con licencia MIT. La persistencia se resuelve con MongoDB Community \parencite{mongodbdocs}, cuyo código está disponible bajo la licencia SSPL y que se utiliza sin costo, y el registro auditable con el validador de Solana \parencite{solanadocs}, de licencia Apache 2.0. Por último, el laboratorio virtual se construye con VNX \parencite{vnxdocs} y contenedores LXC \parencite{lxcdocs}, ambos también software libre. Como la licencia SSPL no está aprobada por la Open Source Initiative, el requisito RNF5 se formula como «código abierto o sin costo de licencia».
 
 % ---------------------------------------------------------------------------
 \section{Arquitectura de la solución}
@@ -121,30 +138,32 @@ La arquitectura de la plataforma es modular y se organiza en capas funcionales c
 
 La plataforma se despliega en un servidor dedicado conectado al switch del Centro de Datos. El switch replica el tráfico del segmento hacia el servidor mediante un puerto espejo (\emph{port mirroring}), de modo que el análisis se realiza sobre una copia del tráfico y sin interponerse en la ruta de los datos. Sobre esa copia opera la cadena de detección, y la respuesta se aplica en el segmento SDN a través del controlador. La Figura~\ref{fig:arquitectura} ilustra este despliegue y distingue la infraestructura existente del cliente --usuarios, enrutador, switch y servidores-- de los componentes de CyberDefense AI.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
     \centering
-    \includegraphics[width=0.95\linewidth]{recursos/Ciberdefense_despues_diagrama.pdf}
+    \makebox[\linewidth][c]{\includegraphics[width=1.1\linewidth]{recursos/Ciberdefense_despues_diagrama.pdf}}
     \caption{Arquitectura general de la plataforma de ciberseguridad propuesta.}
     \label{fig:arquitectura}
 \end{figure}
 
 \subsection{Capas funcionales}
 
-La solución se estructura en cuatro capas funcionales alrededor de un núcleo de integración:
+La solución se estructura en cuatro capas funcionales alrededor de un núcleo de integración. En la Figura~\ref{fig:arquitectura}, cada capa corresponde a un bloque del diagrama: la captura con Scapy forma la capa de percepción; el módulo de IA, la capa de análisis; el controlador Ryu junto con Open vSwitch, la capa de control; el panel web, la capa de presentación; y el backend, con MongoDB y Solana, el núcleo de integración y registro.
 
-\begin{description}
-    \item[Capa de percepción.] Captura el tráfico, lo agrupa en flujos y calcula sus características mediante Scapy. En el laboratorio, el sensor captura directamente en la interfaz del switch virtual, mientras que en el Centro de Datos recibe la copia del tráfico entregada por el puerto espejo.
-    \item[Capa de análisis.] El modelo LightGBM clasifica cada flujo y asigna una confianza a la clase predicha. Cuando la clase es distinta de benigna y la confianza supera el umbral configurado, el motor genera una alerta (Sección~\ref{sec:ia}).
-    \item[Capa de control.] El controlador Ryu, con OpenFlow 1.3, gestiona el switch virtual Open vSwitch del segmento SDN y recibe del motor de detección las órdenes de bloqueo, que traduce en reglas de flujo.
-    \item[Capa de presentación.] Un panel web desarrollado en React centraliza el estado de la red, los eventos de seguridad, la gestión de usuarios y la configuración del sistema.
-    \item[Núcleo de integración y registro.] El backend, desarrollado en FastAPI, recibe las alertas del motor, las persiste en MongoDB, las registra en Solana, envía las notificaciones y expone la información al panel mediante una API REST. La consola de los hosts utiliza WebSockets.
-\end{description}
+\textbf{Capa de percepción.} Captura el tráfico, lo agrupa en flujos y calcula sus características mediante Scapy. En el laboratorio, el sensor captura en la interfaz del servidor de aplicación, mientras que en el Centro de Datos recibe la copia del tráfico entregada por el puerto espejo.
+
+\textbf{Capa de análisis.} El modelo LightGBM clasifica cada flujo y asigna una confianza a la clase predicha. Cuando la clase es distinta de benigna y la confianza supera el umbral configurado, el motor genera una alerta (sección~\ref{sec:ia}).
+
+\textbf{Capa de control.} El controlador Ryu, con OpenFlow 1.3, gestiona el switch virtual Open vSwitch del segmento SDN y recibe del motor de detección las órdenes de bloqueo, que traduce en reglas de flujo.
+
+\textbf{Capa de presentación.} Un panel web desarrollado en React centraliza el estado de la red, los eventos de seguridad, la gestión de usuarios y la configuración del sistema.
+
+\textbf{Núcleo de integración y registro.} El backend, desarrollado en FastAPI, recibe las alertas del motor, las persiste en MongoDB, las registra en Solana, envía las notificaciones y expone la información al panel mediante una API REST. La consola de los hosts utiliza WebSockets.
 
 \subsection{Flujo de una alerta}
 
-La Figura~\ref{fig:flujoAlerta} detalla la secuencia de mensajes desde que se captura el tráfico hasta que la alerta es visible para el operador. El motor de detección agrupa los paquetes en flujos y extrae sus 78 características (pasos 1 y 2). Si el modelo clasifica el flujo como ataque con confianza suficiente (paso 3), el motor ordena a Ryu el bloqueo del atacante (paso 4) y notifica al backend (paso 5). El backend guarda la alerta (paso 6) y, de forma asíncrona, envía el correo a los operadores (paso 7) y registra la evidencia en Solana (pasos 8 a 10), sin demorar la respuesta al motor. Finalmente, el panel consulta la API de forma periódica con su token de sesión (pasos 11 y 12).
+La Figura~\ref{fig:flujoAlerta} detalla la secuencia de mensajes desde que se captura el tráfico hasta que la alerta es visible para el operador. En la figura, cada paso se identifica con un círculo numerado (los círculos 1 a 12), y los pasos recorren las capas descritas en la sección anterior: la percepción (pasos 1 y 2), el análisis (paso 3), el control (paso 4) y el núcleo de integración y registro (pasos 5 a 10), hasta llegar a la presentación (pasos 11 y 12). El motor de detección agrupa los paquetes en flujos y extrae sus 77 características (pasos 1 y 2). Si el modelo clasifica el flujo como ataque con confianza suficiente (paso 3), el motor ordena a Ryu el bloqueo del atacante (paso 4) y notifica al backend (paso 5). El backend guarda la alerta (paso 6) y, de forma asíncrona, envía el correo a los operadores (paso 7) y registra la evidencia en Solana (pasos 8 a 10), sin demorar la respuesta al motor. Finalmente, el panel consulta la API de forma periódica con su token de sesión (pasos 11 y 12).
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
     \centering
     \includegraphics[width=\linewidth]{recursos/fig_flujo_alerta.pdf}
     \caption{Secuencia de una alerta: captura, clasificación, mitigación, registro y visualización.}
@@ -181,9 +200,9 @@ Por cada alerta se escribe en Solana una transacción del programa Memo con el t
 
 La persistencia se resuelve con MongoDB, una base de datos orientada a documentos. Esta elección se justifica porque las alertas son registros autocontenidos y de estructura evolutiva --por ejemplo, el estado de la notificación y el de la confirmación en la cadena de bloques se añaden después de crear el registro-- y porque ofrece índices con expiración automática (TTL), utilizados para la deduplicación de correos. El modelo, ilustrado en la Figura~\ref{fig:modeloBD}, se compone de cinco colecciones en la base \texttt{cyberdefense}.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\linewidth,height=0.70\textheight,keepaspectratio]{recursos/fig_modelo_bd.pdf}
+    \includegraphics[width=\linewidth,height=0.80\textheight,keepaspectratio]{recursos/fig_modelo_bd.pdf}
     \caption{Modelo de datos de la plataforma: colecciones, campos y relaciones lógicas.}
     \label{fig:modeloBD}
 \end{figure}
@@ -204,20 +223,20 @@ Las relaciones entre colecciones son lógicas, pues MongoDB no impone claves for
 
 El módulo de inteligencia artificial se basa en un único modelo, LightGBM, entrenado con tráfico etiquetado de ataques y de actividad legítima. La Figura~\ref{fig:pipelineIA} resume el proceso completo, desde la preparación de los datos hasta la evaluación del modelo, que se detalla en las subsecciones siguientes. El script de entrenamiento se incluye en el Apéndice~\ref{app:entrenamiento}.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\linewidth,height=0.70\textheight,keepaspectratio]{recursos/fig_pipeline_ia.pdf}
+    \includegraphics[width=\linewidth,height=0.80\textheight,keepaspectratio]{recursos/fig_pipeline_ia.pdf}
     \caption{Proceso de preparación de datos, entrenamiento y evaluación del modelo de detección.}
     \label{fig:pipelineIA}
 \end{figure}
 
 \subsection{Conjuntos de datos}
 
-El modelo se entrena con CIC-IDS2017 \parencite{sharafaldin2018}, un conjunto público de tráfico de red que contiene flujos benignos y flujos de ataques generados en un entorno controlado, descritos mediante 78 características estadísticas calculadas con CICFlowMeter \parencite{lashkari2017}. Algunas clases de ataque cuentan con muy pocas muestras en este conjunto, lo que impide entrenarlas y evaluarlas de manera adecuada. Por ello se refuerzan las clases \emph{Bot}, \emph{Infiltration}, \emph{XSS} y \emph{SQL Injection} con flujos de CIC-IDS2018, perteneciente a la misma familia de conjuntos. El conjunto integrado comprende 14 clases: BENIGN, Bot, DDoS, DoS GoldenEye, DoS Hulk, DoS Slowhttptest, DoS slowloris, FTP-Patator, Infiltration, PortScan, SQL Injection, SSH-Patator, Web Attack Brute Force y XSS.
+El modelo se entrena con CIC-IDS2017 \parencite{sharafaldin2018}, un conjunto público de tráfico de red que contiene flujos benignos y flujos de ataques generados en un entorno controlado, descritos mediante 78 columnas de características estadísticas calculadas con CICFlowMeter \parencite{lashkari2017}, una de las cuales está duplicada. Algunas clases de ataque cuentan con muy pocas muestras en este conjunto, lo que impide entrenarlas y evaluarlas de manera adecuada. Por ello se refuerzan las clases \emph{Bot}, \emph{Infiltration}, \emph{XSS} y \emph{SQL Injection} con flujos de CIC-IDS2018, perteneciente a la misma familia de conjuntos. El conjunto integrado comprende 14 clases: BENIGN, Bot, DDoS, DoS GoldenEye, DoS Hulk, DoS Slowhttptest, DoS slowloris, FTP-Patator, Infiltration, PortScan, SQL Injection, SSH-Patator, Web Attack Brute Force y XSS.
 
 \subsection{Preprocesamiento e integración}
 
-El preprocesamiento comprende cuatro operaciones. En primer lugar, se elimina la clase Heartbleed por no contar con muestras suficientes. En segundo lugar, se descarta la columna duplicada \texttt{Fwd Header Length.1}, idéntica a \texttt{Fwd Header Length}, y se normalizan las etiquetas de las clases de ataques web. En tercer lugar, se homologan los nombres de las columnas de CIC-IDS2018 al esquema de CIC-IDS2017 y se descartan las columnas inexistentes en este último, de modo que ambos conjuntos compartan las mismas 78 características; el resultado es un conjunto de 2\,966\,190 flujos. Por último, los valores indefinidos de las tasas de bytes y de paquetes por segundo, que se producen en flujos de duración cero, se sustituyen por cero en lugar de eliminar las filas, para no perder muestras de clases minoritarias como Infiltration.
+El preprocesamiento comprende cuatro operaciones. En primer lugar, se elimina la clase Heartbleed por no contar con muestras suficientes. En segundo lugar, se descarta la columna duplicada \texttt{Fwd Header Length.1}, idéntica a \texttt{Fwd Header Length}, y se normalizan las etiquetas de las clases de ataques web. En tercer lugar, se homologan los nombres de las columnas de CIC-IDS2018 al esquema de CIC-IDS2017 y se descartan las columnas inexistentes en este último, de modo que ambos conjuntos compartan las mismas 77 características; el resultado es un conjunto de 2\,966\,190 flujos. Por último, los valores indefinidos de las tasas de bytes y de paquetes por segundo, que se producen en flujos de duración cero, se sustituyen por cero en lugar de eliminar las filas, para no perder muestras de clases minoritarias como Infiltration.
 
 \subsection{Partición y balanceo de clases}
 
@@ -231,42 +250,48 @@ Se entrena un clasificador LightGBM multiclase \parencite{lightgbm2017} con 300 
 
 \subsection{Evaluación del modelo}
 
-El modelo se evaluó sobre el conjunto de prueba sin balancear. La exactitud global (\emph{accuracy}) fue de 0,9978, y los promedios macro de precisión, exhaustividad y valor F1 fueron 0,93, 0,94 y 0,93, respectivamente (Tabla~\ref{tbl:metricasClase}). Dado que la clase BENIGN domina la prueba, la exactitud global es poco informativa por sí sola, y el valor F1 macro, que pondera por igual a todas las clases, es el indicador principal.
+El modelo se evaluó sobre el conjunto de prueba sin balancear. La exactitud global (\emph{accuracy}) fue de 0,9978, y los promedios macro de precisión, exhaustividad y valor F1 fueron 0,93, 0,94 y 0,93, respectivamente (Tabla~\ref{tbl:metricasClase}), que agrupa en una sola fila las seis clases cuyas métricas valen 1,00 en los tres indicadores; el soporte de esa fila es la suma de las seis. Dado que la clase BENIGN domina la prueba, la exactitud global es poco informativa por sí sola, y el valor F1 macro, que pondera por igual a todas las clases, es el indicador principal.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.1}
-\caption{{\fontsize{11pt}{13}\selectfont Métricas del modelo por clase sobre el conjunto de prueba (593\,238 flujos)}}
+\estilotabla
+\caption{Métricas del modelo por clase sobre el conjunto de prueba (593\,238 flujos)}
 \label{tbl:metricasClase}
-\begin{tabular}{@{}L{5.2cm}rrrr@{}}
-\textbf{Clase} & \textbf{Precisión} & \textbf{Exhaustividad} & \textbf{F1} & \textbf{Soporte} \\
-BENIGN & 1,00 & 1,00 & 1,00 & 454\,264 \\
+\begin{tabularx}{\textwidth}{BYV*{4}{C{2.2cm}}B}
+\lfuerte
+\encabezado \textbf{Clase} & \textbf{Precisión} & \textbf{Exhaustividad} & \textbf{F1} & \textbf{Soporte} \\
+\lfuerte
+BENIGN, DDoS, DoS GoldenEye, DoS Hulk, FTP-Patator y SSH-Patator & 1,00 & 1,00 & 1,00 & 530\,719 \\
+\lfina
 Bot & 0,99 & 1,00 & 0,99 & 14\,000 \\
-DDoS & 1,00 & 1,00 & 1,00 & 25\,605 \\
-DoS GoldenEye & 1,00 & 1,00 & 1,00 & 2\,059 \\
-DoS Hulk & 1,00 & 1,00 & 1,00 & 46\,025 \\
+\lfina
 DoS Slowhttptest & 0,99 & 0,99 & 0,99 & 1\,100 \\
+\lfina
 DoS slowloris & 0,99 & 1,00 & 1,00 & 1\,159 \\
-FTP-Patator & 1,00 & 1,00 & 1,00 & 1\,587 \\
+\lfina
 Infiltration & 0,97 & 0,99 & 0,98 & 14\,000 \\
+\lfina
 PortScan & 0,99 & 1,00 & 1,00 & 31\,761 \\
+\lfina
 SQL Injection & 0,78 & 0,82 & 0,80 & 22 \\
-SSH-Patator & 1,00 & 1,00 & 1,00 & 1\,179 \\
+\lfina
 Web Attack Brute Force & 0,77 & 0,68 & 0,72 & 301 \\
+\lfina
 XSS & 0,53 & 0,64 & 0,58 & 176 \\
-\addlinespace[0.5ex]
-Exactitud global & & & 1,00 & 593\,238 \\
+\lfina
+Exactitud global & -- & -- & 1,00 & 593\,238 \\
+\lfina
 Promedio macro & 0,93 & 0,94 & 0,93 & 593\,238 \\
+\lfina
 Promedio ponderado & 1,00 & 1,00 & 1,00 & 593\,238 \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
-El desempeño es casi perfecto en las clases con soporte alto, entre ellas los ataques de denegación de servicio, el escaneo de puertos y la fuerza bruta de FTP y SSH. Las clases con menor desempeño son XSS, Web Attack Brute Force y SQL Injection, que cuentan con pocas muestras reales (176, 301 y 22) y cuyos flujos son similares entre sí por tratarse de ataques web sobre HTTP. Con un soporte tan reducido, sus métricas tienen una incertidumbre elevada y no deben interpretarse como un desempeño estable. Además, estas métricas corresponden a una validación \emph{offline}: se obtienen con datos de la misma distribución que los de entrenamiento y no reflejan el desempeño sobre el tráfico del laboratorio ni del Centro de Datos. Esa evaluación se realiza con las variables de la Sección~\ref{sec:variables} y se reporta en el Capítulo~3.
+El desempeño es casi perfecto en las clases con soporte alto, entre ellas los ataques de denegación de servicio, el escaneo de puertos y la fuerza bruta de FTP y SSH. Las clases con menor desempeño son XSS, Web Attack Brute Force y SQL Injection, que cuentan con pocas muestras reales (176, 301 y 22) y cuyos flujos son similares entre sí por tratarse de ataques web sobre HTTP. Con un soporte tan reducido, sus métricas tienen una incertidumbre elevada y no deben interpretarse como un desempeño estable. Además, estas métricas corresponden a una validación \emph{offline}: se obtienen con datos de la misma distribución que los de entrenamiento y no reflejan el desempeño sobre el tráfico del laboratorio ni del Centro de Datos. Esa evaluación se realiza con las variables de la sección~\ref{sec:variables} y se reporta en el capítulo~3.
 
 \subsection{Política de decisión}
 
-En operación, el motor de detección agrupa los paquetes capturados en flujos identificados por su 5-tupla, calcula las 78 características de cada flujo siguiendo las definiciones de CICFlowMeter y obtiene del modelo la clase predicha y su confianza. Se genera una alerta cuando la clase es distinta de BENIGN y la confianza supera un umbral configurable. Este umbral controla el compromiso entre exhaustividad y falsos positivos: valores bajos detectan más ataques, pero aumentan las alertas sobre tráfico legítimo, y valores altos producen el efecto contrario. Por esa razón no se fija a priori, sino que se trata como una variable independiente del estudio y se calibra experimentalmente en el laboratorio (Sección~\ref{sec:experimental}).
+En operación, el motor de detección agrupa los paquetes capturados en flujos identificados por su 5-tupla, calcula las 77 características de cada flujo siguiendo las definiciones de CICFlowMeter y obtiene del modelo la clase predicha y su confianza. Se genera una alerta cuando la clase es distinta de BENIGN y la confianza supera un umbral configurable. Este umbral controla el compromiso entre exhaustividad y falsos positivos: valores bajos detectan más ataques, pero aumentan las alertas sobre tráfico legítimo, y valores altos producen el efecto contrario. Por esa razón no se fija a priori, sino que se trata como una variable independiente del estudio y se calibra experimentalmente en el laboratorio (Sección~\ref{sec:experimental}).
 
 % ---------------------------------------------------------------------------
 \section{Evaluación de riesgos}
@@ -274,41 +299,39 @@ En operación, el motor de detección agrupa los paquetes capturados en flujos i
 
 Se identificaron los riesgos técnicos y operativos del proyecto y se estimó, para cada uno, su probabilidad de ocurrencia y su impacto en una escala cualitativa de tres niveles: baja, media y alta. La Tabla~\ref{tbl:riesgos} presenta la matriz resultante junto con las medidas de mitigación previstas. Los riesgos de mayor probabilidad --el desajuste entre los datos de entrenamiento y el tráfico real, y la baja confiabilidad en las clases con pocas muestras-- son inherentes al uso de conjuntos de datos públicos, y por ello la evaluación experimental se diseñó para contrastar el modelo con tráfico propio del laboratorio.
 
-\clearpage
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.15}
-\setlength{\tabcolsep}{3.5pt}
-\caption{{\fontsize{11pt}{13}\selectfont Matriz de riesgos del proyecto}}
+\estilotabla
+\caption{Matriz de riesgos del proyecto}
 \label{tbl:riesgos}
-\begin{tabular}{@{}L{0.9cm}L{4.4cm}L{1.3cm}L{1.45cm}L{7.05cm}@{}}
-\textbf{ID} & \textbf{Riesgo} & \textbf{Prob.} & \textbf{Impacto} & \textbf{Mitigación} \\
+\begin{tabularx}{\textwidth}{BlVYVlVlVYB}
+\lfuerte
+\encabezado \textbf{ID} & \textbf{Riesgo} & \textbf{Prob.} & \textbf{Impacto} & \textbf{Mitigación} \\
+\lfuerte
 R1 & Falsos positivos que bloquean tráfico legítimo & Media & Alto & Umbral de confianza ajustable, calibrado en laboratorio; limpieza del bloqueo desde el panel; pruebas solo en segmentos autorizados. \\
+\lfina
 R2 & Desajuste entre el conjunto de entrenamiento y el tráfico real (deriva) & Alta & Alto & Evaluación en el laboratorio con tráfico propio, informe separado de métricas \emph{offline} y en operación, y reentrenamiento como línea futura. \\
+\lfina
 R3 & Falla del controlador: con el switch en modo \texttt{secure} no se reenvían flujos nuevos sin él & Media & Alto & Servicios con reinicio independiente, supervisión del estado del controlador y alta disponibilidad como línea futura. \\
+\lfina
 R4 & Reglas de bloqueo sin expiración que persisten tras la amenaza & Media & Medio & Limpieza manual desde el panel; vigencia configurable en el gestor de reglas. \\
+\lfina
 R5 & Detección poco confiable en clases con pocas muestras (XSS, SQL Injection, Web Attack Brute Force) & Alta & Medio & Reportar las métricas por clase, no basar conclusiones en ellas y ampliar los datos como línea futura. \\
+\lfina
 R6 & Tráfico cifrado, que reduce la visibilidad del contenido & Media & Medio & Las características son estadísticas del flujo y no dependen del contenido; la optimización para tráfico cifrado queda fuera del alcance. \\
+\lfina
 R7 & Sensor en Python con rendimiento limitado ante tráfico elevado & Media & Medio & Medición del consumo de recursos y de la pérdida de paquetes; límites de carga declarados. \\
+\lfina
 R8 & Exposición de credenciales o secretos & Baja & Alto & Hash bcrypt, tokens firmados, roles verificados en el backend, secretos fuera del repositorio con permisos restringidos. \\
+\lfina
 R9 & Uso indebido de la consola de hosts & Baja & Alto & Acceso solo con sesión válida, filtro de comandos y reglas de \texttt{sudo} acotadas. \\
-\end{tabular}
-\end{table}
-
-\clearpage
-\begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.15}
-\setlength{\tabcolsep}{3.5pt}
-\caption*{{\fontsize{11pt}{13}\selectfont \tablename~\thetable{} (continuación): Matriz de riesgos del proyecto}}
-\begin{tabular}{@{}L{0.9cm}L{4.4cm}L{1.3cm}L{1.45cm}L{7.05cm}@{}}
-\textbf{ID} & \textbf{Riesgo} & \textbf{Prob.} & \textbf{Impacto} & \textbf{Mitigación} \\
+\lfina
 R10 & Registro en un validador local de pruebas, con inmutabilidad limitada frente a una red pública & Media & Bajo & Documentar la limitación; usar una red con múltiples validadores como línea futura. \\
+\lfina
 R11 & Saturación del equipo de soporte por notificaciones repetidas & Media & Bajo & Deduplicación por huella, severidad mínima configurable. \\
+\lfina
 R12 & Pruebas de ataque fuera del alcance autorizado & Baja & Alto & Escenario virtual aislado, autorización escrita y ventanas acordadas con el cliente. \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 % ---------------------------------------------------------------------------
@@ -322,19 +345,24 @@ Las variables se definen en función del objetivo específico de evaluación del
 Las variables independientes, resumidas en la Tabla~\ref{tbl:varIndep}, son los factores que se modifican de manera deliberada en los experimentos para observar su efecto sobre el desempeño de la plataforma.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Variables independientes}}
+\estilotabla
+\caption{Variables independientes}
 \label{tbl:varIndep}
-\begin{tabular}{@{}L{3.6cm}L{7.4cm}L{4.5cm}@{}}
-\textbf{Variable} & \textbf{Niveles} & \textbf{Propósito} \\
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{3.3cm}VYVYB}
+\lfuerte
+\encabezado \textbf{Variable} & \textbf{Niveles} & \textbf{Propósito} \\
+\lfuerte
 Tipo de ataque & Reconocimiento (nmap), fuerza bruta SSH (hydra), DoS volumétrico (hping3) y DoS lento de aplicación (slowhttptest). & Cubrir las técnicas del alcance. \\
+\lfina
 Intensidad del ataque & Baja, media y alta (paquetes por segundo o conexiones simultáneas). & Observar la respuesta ante distintas cargas. \\
+\lfina
 Tráfico legítimo de fondo & Sin carga y con carga moderada (\emph{ping}, HTTP e iperf3). & Medir falsos positivos e impacto. \\
+\lfina
 Umbral de confianza & Tres valores: 0,50, 0,70 y 0,90. & Calibrar el compromiso entre detección y falsos positivos. \\
+\lfina
 Mitigación & Desactivada y activada. & Aislar el efecto de la respuesta automática. \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Variables dependientes del modelo de inteligencia artificial}
@@ -342,20 +370,26 @@ Mitigación & Desactivada y activada. & Aislar el efecto de la respuesta automá
 Estas variables se calculan sobre el conjunto de prueba y caracterizan la capacidad de clasificación del modelo de forma independiente del resto del sistema (Tabla~\ref{tbl:varModelo}). La mayoría cuenta ya con valores preliminares (Tabla~\ref{tbl:metricasClase}); la tasa de falsos positivos, la matriz de confusión y el área bajo la curva ROC se calcularán con el mismo modelo en la evaluación final.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Variables dependientes del modelo de IA y criterios de aceptación}}
+\estilotabla
+\caption{Variables dependientes del modelo de IA y criterios de aceptación}
 \label{tbl:varModelo}
-\begin{tabular}{@{}L{3.5cm}L{6.3cm}L{1.4cm}L{3.7cm}@{}}
-\textbf{Variable} & \textbf{Definición operacional} & \textbf{Unidad} & \textbf{Meta} \\
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{3.2cm}VYVcVYB}
+\lfuerte
+\encabezado \textbf{Variable} & \textbf{Definición operacional} & \textbf{Unidad} & \textbf{Meta} \\
+\lfuerte
 Exactitud global & Flujos bien clasificados sobre el total de la prueba. & 0--1 & ≥ 0,99 \\
+\lfina
 Valor F1 macro & Promedio no ponderado del F1 de las 14 clases. & 0--1 & ≥ 0,90 \\
+\lfina
 F1 por clase & F1 de cada clase; se exige a las de soporte mayor a 1\,000 y se reporta en las demás. & 0--1 & ≥ 0,95 (soporte >1\,000); ≥ 0,50 (resto) \\
+\lfina
 Tasa de falsos positivos & Flujos BENIGN clasificados como ataque sobre el total de BENIGN. & \% & ≤ 1 \\
+\lfina
 Área bajo la curva ROC & Promedio uno contra todos entre clases. & 0--1 & ≥ 0,95 \\
+\lfina
 Tiempo de inferencia & Tiempo de clasificación de un flujo. & ms & ≤ 50 \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Variables dependientes del sistema}
@@ -363,60 +397,57 @@ Tiempo de inferencia & Tiempo de clasificación de un flujo. & ms & ≤ 50 \\
 Las variables del sistema se miden en el laboratorio sobre el prototipo completo y reflejan su desempeño como solución de ciberdefensa (Tabla~\ref{tbl:varSistema}). Las marcas de tiempo del lanzamiento del ataque, de la alerta y de la instalación de la regla se obtienen del mismo servidor, que aloja los contenedores, por lo que comparten reloj.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.15}
-\setlength{\tabcolsep}{3.5pt}
-\caption{{\fontsize{11pt}{13}\selectfont Variables dependientes del sistema y criterios de aceptación}}
+\estilotabla
+\caption{Variables dependientes del sistema y criterios de aceptación}
 \label{tbl:varSistema}
-\begin{tabular}{@{}L{2.9cm}L{5.2cm}L{3.9cm}L{2.9cm}@{}}
-\textbf{Variable} & \textbf{Definición operacional} & \textbf{Instrumento} & \textbf{Meta} \\
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{2.9cm}VYVYV>{\RaggedRight\arraybackslash}p{3.0cm}B}
+\lfuerte
+\encabezado \textbf{Variable} & \textbf{Definición operacional} & \textbf{Instrumento} & \textbf{Meta} \\
+\lfuerte
 Tasa de detección & Ataques con al menos una alerta atribuida a la IP del atacante, sobre los ataques lanzados, por escenario. & Registro de corridas y colección \texttt{alerts}. & ≥ 80\,\% en cada escenario \\
+\lfina
 Tiempo de detección & Instante de la primera alerta menos el inicio del ataque. & Marca de tiempo del lanzador y campo \texttt{timestamp} de la alerta. & ≤ 30~s \\
+\lfina
 Tiempo de mitigación & Instante en que la regla DROP aparece en el switch menos el instante de la alerta. & \texttt{ovs-ofctl dump-flows} y marca de la alerta. & ≤ 2~s \\
+\lfina
 Efectividad de mitigación & Porcentaje de paquetes del atacante descartados tras instalarse la regla. & Contadores de la regla de flujo y captura en la víctima. & ≥ 95\,\% \\
+\lfina
 Falsos positivos en operación & Alertas generadas por tráfico legítimo por hora. & Escenario de línea base y colección \texttt{alerts}. & ≤ 1 por hora \\
+\lfina
 Impacto en el tráfico legítimo & Variación porcentual de la latencia (RTT) y del caudal entre la línea base y la operación con el sistema activo. & ping e iperf3. & ≤ 10\,\% \\
+\lfina
 Consumo de recursos & Uso medio y máximo de CPU y memoria del motor de IA, el backend y el controlador. & Monitoreo del sistema (psutil, top). & CPU ≤ 70\,\% y memoria ≤ 8~GB \\
+\lfina
 Notificación por correo & Tiempo entre la alerta y la recepción del correo, y correos duplicados por huella. & Marcas del backend y buzón de prueba. & ≤ 60~s en ≥ 95\,\% de las alertas elegibles; sin duplicados \\
+\lfina
 Registro auditable & Transacciones confirmadas sobre las enviadas y tiempo de confirmación. & Campo \texttt{blockchain\_status} y registros del validador. & ≥ 95\,\% y ≤ 10~s \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Variables de satisfacción del usuario}
 
-La satisfacción de los usuarios se mide con la encuesta descrita en la Sección~\ref{sec:satisfaccion}, cuyos indicadores se resumen en la Tabla~\ref{tbl:varSatisf}.
-
-\begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Variables de satisfacción del usuario y criterios de aceptación}}
-\label{tbl:varSatisf}
-\begin{tabular}{@{}L{3.4cm}L{6.0cm}L{1.8cm}L{3.6cm}@{}}
-\textbf{Variable} & \textbf{Definición operacional} & \textbf{Unidad} & \textbf{Meta} \\
-Usabilidad global (SUS) & Puntaje de la escala SUS \parencite{brooke1996}. & 0--100 & ≥ 70 \\
-Valoración por dimensión & Media de los ítems del cuestionario complementario, por dimensión (Likert 1--5). & 1--5 & Media ≥ 4,0 \\
-Aceptación & Proporción de respuestas de 4 o 5 en los ítems complementarios. & \% & ≥ 70\,\% \\
-\end{tabular}
-\end{table}
+La satisfacción de los usuarios se mide con la encuesta descrita en la sección~\ref{sec:satisfaccion} y se resume en tres indicadores. El primero es la usabilidad global, que corresponde al puntaje de la escala SUS \parencite{brooke1996}, de 0 a 100, con una meta de al menos 70 puntos. El segundo es la valoración por dimensión, calculada como la media de los ítems del cuestionario complementario en cada dimensión (escala de Likert de 1 a 5), con una meta de media igual o superior a 4,0. El tercero es la aceptación, definida como la proporción de respuestas de 4 o 5 en los ítems complementarios, con una meta de al menos 70\,\%.
 
 \subsection{Criterios de aceptación}
 
-Las metas de las tablas anteriores son criterios de aceptación establecidos por el equipo del proyecto a partir de los resultados preliminares del modelo y del alcance del prototipo. No pretenden constituir estándares de la industria y podrán ajustarse con el cliente y el tutor. Su cumplimiento se verifica en el Capítulo~3. La Tabla~\ref{tbl:trazabilidad} relaciona los objetivos específicos del proyecto con la evidencia que los respalda.
+Las metas fijadas en las tablas y en el texto anteriores son criterios de aceptación establecidos por el equipo del proyecto a partir de los resultados preliminares del modelo y del alcance del prototipo. No pretenden constituir estándares de la industria y podrán ajustarse con el cliente y el tutor. Su cumplimiento se verifica en el capítulo~3. La Tabla~\ref{tbl:trazabilidad} relaciona los objetivos específicos del proyecto con la evidencia que los respalda.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Trazabilidad entre objetivos específicos y evidencia}}
+\estilotabla
+\caption{Trazabilidad entre objetivos específicos y evidencia}
 \label{tbl:trazabilidad}
-\begin{tabular}{@{}L{4.6cm}L{7.2cm}L{3.7cm}@{}}
-\textbf{Objetivo específico} & \textbf{Evidencia} & \textbf{Dónde se presenta} \\
+\begin{tabularx}{\textwidth}{B>{\RaggedRight\arraybackslash}p{4.2cm}VYV>{\RaggedRight\arraybackslash}p{2.8cm}B}
+\lfuerte
+\encabezado \textbf{Objetivo específico} & \textbf{Evidencia} & \textbf{Dónde se presenta} \\
+\lfuerte
 OE1. Diseñar la arquitectura & Requisitos, arquitectura, modelo de datos y diseño del módulo de IA. & Capítulo~2 \\
+\lfina
 OE2. Implementar el prototipo & Cumplimiento de los requisitos funcionales y no funcionales; consumo de recursos. & Capítulo~3 \\
+\lfina
 OE3. Evaluar el desempeño & Variables del modelo, del sistema y de satisfacción frente a sus metas. & Capítulo~3 \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 % ---------------------------------------------------------------------------
@@ -429,9 +460,9 @@ El experimento tiene por objeto medir el desempeño del prototipo completo frent
 
 La validación se realiza en un laboratorio virtual que reproduce el segmento SDN del cliente, ilustrado en la Figura~\ref{fig:topologia}. VNX despliega tres contenedores LXC conectados al puente Open vSwitch \texttt{SDN\_Net}: dos servidores (\texttt{server1}, 192.168.1.10, de aplicación, y \texttt{server2}, 192.168.1.11, de datos) y un atacante (192.168.1.50) provisto de las herramientas nmap, hydra, hping3 y slowhttptest. El switch está gobernado por el controlador Ryu en el puerto 6653. Una segunda interfaz de cada host sale a Internet por una red NAT, únicamente para instalar herramientas, y el tráfico se captura en la interfaz del servidor de aplicación. El laboratorio permite repetir los ataques en condiciones controladas sin afectar a la red productiva.
 
-\begin{figure}[H]
+\begin{figure}[!htbp]
     \centering
-    \includegraphics[width=\linewidth,height=0.60\textheight,keepaspectratio]{recursos/fig_topologia.pdf}
+    \includegraphics[width=\linewidth,height=0.84\textheight,keepaspectratio]{recursos/fig_topologia.pdf}
     \caption{Topología del escenario de validación y relación entre los componentes de la plataforma.}
     \label{fig:topologia}
 \end{figure}
@@ -441,19 +472,24 @@ La validación se realiza en un laboratorio virtual que reproduce el segmento SD
 Se definen cinco escenarios (Tabla~\ref{tbl:escenarios}): uno de línea base, sin ataques, y cuatro de ataque que corresponden a las técnicas del alcance.
 
 \begin{table}[H]
-\centering
-\footnotesize
-\renewcommand{\arraystretch}{1.2}
-\caption{{\fontsize{11pt}{13}\selectfont Escenarios experimentales}}
+\estilotabla
+\caption{Escenarios experimentales}
 \label{tbl:escenarios}
-\begin{tabular}{@{}L{1.0cm}L{3.6cm}L{6.4cm}L{4.2cm}@{}}
-\textbf{ID} & \textbf{Escenario} & \textbf{Descripción} & \textbf{Repeticiones} \\
+\begin{tabularx}{\textwidth}{BlV>{\RaggedRight\arraybackslash}p{3.2cm}VYV>{\RaggedRight\arraybackslash}p{3.8cm}B}
+\lfuerte
+\encabezado \textbf{ID} & \textbf{Escenario} & \textbf{Descripción} & \textbf{Repeticiones} \\
+\lfuerte
 E0 & Línea base & Tráfico legítimo (ping, HTTP, iperf3) entre los hosts, sin ataques. & 3 corridas de 30 min por umbral \\
+\lfina
 E1 & Reconocimiento & Escaneo de puertos con nmap desde el atacante hacia los servidores. & 10 por combinación \\
+\lfina
 E2 & Fuerza bruta & Ataque de diccionario contra SSH con hydra. & 10 por combinación \\
+\lfina
 E3 & DoS volumétrico & Inundación de paquetes SYN con hping3. & 10 por combinación \\
+\lfina
 E4 & DoS de aplicación & Conexiones HTTP lentas con slowhttptest. & 10 por combinación \\
-\end{tabular}
+\lfuerte
+\end{tabularx}
 \end{table}
 
 \subsection{Procedimiento y análisis de datos}
