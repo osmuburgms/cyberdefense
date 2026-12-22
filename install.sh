@@ -8,7 +8,7 @@ case "${1:-}" in
     ""|--docker) ;;
     -h|--help)
         echo "Uso: ./install.sh [--docker]"
-        echo "Con --docker prepara Ubuntu o Linux Mint basado en Ubuntu para Docker Compose y la red VNX/LXC/OVS."
+        echo "Con --docker prepara distribuciones Debian/Ubuntu y derivadas con APT para Docker Compose y VNX/LXC/OVS."
         echo "Sin opciones realiza la instalación local original."
         exit 0
         ;;
@@ -46,6 +46,22 @@ echo "Directorio del proyecto OK ✅"
 # =========================
 command_exists() {
     command -v "$1" >/dev/null 2>&1
+}
+
+detect_debian_family() {
+    local ID ID_LIKE UBUNTU_CODENAME VERSION_CODENAME
+    local os_id os_like
+    . /etc/os-release
+    os_id="${ID,,}"
+    os_like="${ID_LIKE,,}"
+
+    if [ "$os_id" = ubuntu ] || [ -n "${UBUNTU_CODENAME:-}" ] || [[ " $os_like " == *" ubuntu "* ]]; then
+        printf 'ubuntu\n'
+    elif [ "$os_id" = debian ] || [[ " $os_like " == *" debian "* ]]; then
+        printf 'debian\n'
+    else
+        return 1
+    fi
 }
 
 install_if_missing() {
@@ -114,15 +130,29 @@ configure_vnx() {
 }
 
 install_docker_from_repository() {
-    local suite architecture
-    suite="$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-$VERSION_CODENAME}")"
+    local suite architecture repo_family
+    repo_family="$(detect_debian_family)" || {
+        echo "No se pudo determinar si la distribución usa la base de Ubuntu o Debian." >&2
+        return 1
+    }
+    local ID ID_LIKE UBUNTU_CODENAME DEBIAN_CODENAME VERSION_CODENAME
+    . /etc/os-release
+    if [ "$repo_family" = ubuntu ]; then
+        suite="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
+    else
+        suite="${DEBIAN_CODENAME:-$VERSION_CODENAME}"
+    fi
+    if [ -z "$suite" ]; then
+        echo "No se pudo determinar la versión base de Debian/Ubuntu para configurar Docker." >&2
+        return 1
+    fi
     architecture="$(dpkg --print-architecture)"
     sudo install -m 0755 -d /etc/apt/keyrings
-    sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    sudo curl -fsSL "https://download.docker.com/linux/$repo_family/gpg" -o /etc/apt/keyrings/docker.asc
     sudo chmod a+r /etc/apt/keyrings/docker.asc
     sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
 Types: deb
-URIs: https://download.docker.com/linux/ubuntu
+URIs: https://download.docker.com/linux/$repo_family
 Suites: $suite
 Components: stable
 Architectures: $architecture
@@ -133,14 +163,12 @@ EOF
 }
 
 install_docker_host() {
-    local os_id ubuntu_codename
-    . /etc/os-release
-    os_id="$ID"
-    ubuntu_codename="${UBUNTU_CODENAME:-}"
-    if [ "$os_id" != ubuntu ] && { [ "$os_id" != linuxmint ] || [ -z "$ubuntu_codename" ]; }; then
-        echo "La preparación con --docker requiere Ubuntu o Linux Mint basado en Ubuntu." >&2
+    local os_family
+    if ! os_family="$(detect_debian_family)"; then
+        echo "La preparación con --docker requiere Debian, Ubuntu o una distribución derivada basada en Debian que use APT." >&2
         return 1
     fi
+    echo "Distribución basada en $os_family detectada."
 
     echo "========== DEPENDENCIAS DEL ANFITRIÓN =========="
     sudo apt-get update

@@ -24,7 +24,7 @@ Desarrollado como Proyecto Integrador de la Facultad de Ingeniería en Electrici
 
 ## Instalación con Docker Compose
 
-En un mismo servidor Ubuntu o Linux Mint 22.x (basado en Ubuntu 24.04), Docker ejecuta React/Nginx, FastAPI, MongoDB, Ryu y un validador local de Solana. El detector comparte el espacio de red del anfitrión para leer las interfaces de captura. VNX, LXC, libvirt y Open vSwitch se instalan en el anfitrión; en Linux Mint se usan los paquetes y el repositorio de Docker de su versión base de Ubuntu.
+En un mismo servidor Debian, Ubuntu o una distribución derivada basada en Debian que use APT (por ejemplo, Linux Mint o Pop!_OS), Docker ejecuta React/Nginx, FastAPI, MongoDB, Ryu y un validador local de Solana. El detector comparte el espacio de red del anfitrión para leer las interfaces de captura. VNX, LXC, libvirt y Open vSwitch se instalan en el anfitrión. El instalador detecta la base Ubuntu o Debian desde `/etc/os-release` y configura el repositorio de Docker correspondiente.
 
 ### Primera instalación (clon nuevo)
 
