@@ -9,10 +9,10 @@ Estas pruebas se ejecutan en el servidor, desde la raíz del proyecto (`~/cyberd
 En una terminal de tu PC local, inicia el túnel SSH y déjalo abierto mientras uses el dashboard:
 
 ```bash
-ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 <user_server>@<ip_server>
+ssh -N -L 127.0.0.1:5174:127.0.0.1:5173 <user_server>@<ip_server>
 ```
 
-Después abre `http://localhost:5173/` en el navegador local.
+Después abre `http://localhost:5174/` en el navegador local. El primer puerto es el de tu PC; si está ocupado, cámbialo por otro libre y usa ese mismo en el navegador. El último puerto debe coincidir con `IPS_DASHBOARD_PORT` del servidor.
 
 ## Preparación
 
@@ -24,9 +24,11 @@ cd ~/cyberdefense
 sudo ovs-vsctl --columns=target,is_connected list Controller
 ```
 
-La API solo debe crear alertas de prueba si SMTP no está configurado; si SMTP está activo, el backend podría enviar notificaciones. Compruébalo antes de cada prueba:
+Las pruebas de alertas de las secciones siguientes incluyen una protección: solo se ejecutan si SMTP no está configurado. Si SMTP está activo, esos comandos se detienen para evitar enviar notificaciones reales a los destinatarios configurados. Para probar SMTP, sigue primero la prueba simulada del dashboard. Para probar también el envío que se activa al registrar una alerta, usa la prueba opcional con confirmación explícita.
 
 ```bash
+set -e
+
 docker exec -i cyberdefense-backend-1 python - <<'PY'
 from notifications import load_smtp_settings
 
@@ -35,6 +37,62 @@ if load_smtp_settings().configured:
 print("SMTP desactivado; se puede continuar.")
 PY
 ```
+
+## Prueba de SMTP desde el dashboard
+
+Esta comprobación usa el mensaje **PRUEBA SIMULADA** del backend. Valida el relay SMTP, la plantilla y los destinatarios, pero no crea alertas ni modifica OVS.
+
+1. Inicia sesión en el dashboard como administrador.
+2. Abre **Usuarios** y ejecuta la prueba de correo de grupo.
+3. Comprueba que llegue el mensaje **PRUEBA SIMULADA** a los destinatarios configurados. La aceptación del relay se informa en el dashboard; revisa también la bandeja de entrada y spam.
+
+## Prueba opcional del envío al registrar una alerta
+
+Este comando registra una alerta sintética `DETECTED`, sin bloquear hosts ni generar tráfico, y **envía un correo real** a `EMAIL_RECIPIENTS`. Ejecútalo solo si quieres comprobar el flujo de notificación de alertas y tienes autorización para enviar ese mensaje. Requiere que SMTP esté configurado y `EMAIL_MIN_SEVERITY=BAJA`.
+
+```bash
+set -e
+
+docker exec -i cyberdefense-backend-1 python - <<'PY'
+from notifications import load_smtp_settings
+
+if not load_smtp_settings().configured:
+    raise SystemExit("SMTP no está configurado; revisa backend/.env y reinicia el backend.")
+print("SMTP configurado.")
+PY
+
+read -r -p "Se registrará una alerta sintética y se intentará enviar un correo real. ¿Continuar? (s/N) " confirm
+if [[ "$confirm" != "s" && "$confirm" != "S" ]]; then
+    echo "Prueba cancelada."
+    exit 0
+fi
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+key = Path("docker/.runtime/engine-key").read_text(encoding="utf-8").strip()
+alert = {
+    "attack_type": "PRUEBA CORREO - flujo de alerta",
+    "confidence": 1,
+    "attacker_ip": "192.0.2.10",
+    "victim_ip": "192.0.2.20",
+    "victim_port": 0,
+    "action_taken": "DETECTED",
+}
+request = Request(
+    "http://127.0.0.1:8001/api/alerts",
+    data=json.dumps(alert).encode(),
+    headers={"Content-Type": "application/json", "X-API-Key": key},
+    method="POST",
+)
+with urlopen(request, timeout=10) as response:
+    print(json.load(response))
+PY
+```
+
+La notificación se dirige a `EMAIL_RECIPIENTS` o, si esa variable está vacía, a los correos de las cuentas activas. La respuesta confirma que el backend aceptó la alerta, no que el correo haya llegado. Revisa **Eventos y análisis** para el estado `email_notification`, los logs con `./cyberdefense_manager.sh logs-backend` y la bandeja de correo. El mismo tipo se agrupa durante `EMAIL_DEDUP_SECONDS` (60 segundos por defecto); al repetir la prueba dentro de ese intervalo, el correo se omite aunque la alerta quede registrada.
 
 ## Prueba 1: alertas sintéticas sin mitigación
 
