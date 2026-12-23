@@ -1471,7 +1471,7 @@ function AlertDetailModal({ alert, api, onClose, onDeleted, canDelete }) {
   );
 }
 
-// --- Confirmación de limpieza del switch (equivale a ./ips_manager.sh clean-switch) ---
+// --- Confirmación de limpieza del switch (equivale a ./cyberdefense_manager.sh clean-switch) ---
 
 function CleanSwitchModal({ api, onClose }) {
   const [phase, setPhase] = useState('confirm'); // confirm | running | done
@@ -1500,7 +1500,7 @@ function CleanSwitchModal({ api, onClose }) {
           <h2 className="text-base font-bold text-gray-100 flex items-center gap-2">
             <Eraser size={17} className="text-blue-400" /> Limpiar switch
           </h2>
-          <p className="text-[11px] text-gray-500 font-mono mt-0.5">Equivale a <span className="text-gray-300">./ips_manager.sh clean-switch</span></p>
+          <p className="text-[11px] text-gray-500 font-mono mt-0.5">Equivale a <span className="text-gray-300">./cyberdefense_manager.sh clean-switch</span></p>
         </div>
         <button onClick={onClose} className="text-gray-400 hover:text-gray-100 p-1 rounded" aria-label="Cerrar">
           <X size={18} />
@@ -3392,7 +3392,7 @@ export function MainApp() {
                             onClick={() => setCleanOpen(true)}
                             className="w-7 h-7 rounded bg-gray-900 border border-gray-700 flex items-center justify-center text-gray-400 hover:text-gray-200 hover:border-gray-500"
                             aria-label="Limpiar switch (clean-switch)"
-                            title="Limpiar switch: borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
+                            title="Limpiar switch: borra bloqueos y reinicia Ryu (equivale a ./cyberdefense_manager.sh clean-switch)"
                           >
                             <Eraser size={13} />
                           </button>
@@ -3406,7 +3406,7 @@ export function MainApp() {
                           aria-label="Añadir equipo a la red SDN"
                           title={hostProvisioningAvailable
                             ? 'Añadir equipo Ubuntu a la red SDN'
-                            : 'Agente de aprovisionamiento desconectado; inicia el stack con ips_manager.sh start'}
+                            : 'Agente de aprovisionamiento desconectado; inicia el stack con cyberdefense_manager.sh start'}
                         >
                           <Plus size={14} />
                         </button>
@@ -3710,7 +3710,7 @@ export function MainApp() {
                     <button
                       onClick={() => setCleanOpen(true)}
                       className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white"
-                      title="Borra bloqueos y reinicia Ryu (equivale a ./ips_manager.sh clean-switch)"
+                      title="Borra bloqueos y reinicia Ryu (equivale a ./cyberdefense_manager.sh clean-switch)"
                     >
                       <Eraser size={13} /> Limpiar switch
                     </button>

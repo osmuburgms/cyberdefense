@@ -7,8 +7,8 @@ sudo apt install curl wget git unzip software-properties-common python3 python3-
 
 2) Mininet + OpenVswitch
 
-# Instalar Mininet desde repositorio
-sudo apt install -y mininet openvswitch-switch
+# Instalar OVS desde repositorio
+sudo apt install -y openvswitch-switch
 
 # Verificar que OpernVswitch esta corriendo
 sudo systemctl status openvswitch-switch
@@ -17,9 +17,6 @@ Si no sale "enable" & "active":
     sudo systemctl enable openvswitch-switch
     
     sudo systemctl start openvswitch-switch
-
-# Verificar Mininet
-sudo mn --test pingall
 
 3) Ryu Controller
 

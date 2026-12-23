@@ -7,8 +7,10 @@ Uso:
   python3 test_auth_api.py
 Sale 0 si todo pasa (evidencia para la memoria del proyecto).
 """
+import asyncio
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -132,7 +134,55 @@ def seed():
         }
 
 
+def test_email_deduplication_by_attack_type():
+    class MemoryDedupCollection:
+        def __init__(self):
+            self.docs = {}
+
+        async def create_index(self, *_args, **_kwargs):
+            return "expires_at"
+
+        async def find_one_and_update(self, query, update, **_kwargs):
+            key = query["_id"]
+            previous = self.docs.get(key)
+            expires_at = update["$max"]["expires_at"]
+            if previous is None:
+                self.docs[key] = {"_id": key, "expires_at": expires_at}
+                return None
+            previous = dict(previous)
+            self.docs[key]["expires_at"] = max(self.docs[key]["expires_at"], expires_at)
+            return previous
+
+    original_collection = main.email_dedup_collection
+    original_index_ready = main._email_dedup_index_ready
+    collection = MemoryDedupCollection()
+    main.email_dedup_collection = collection
+    main._email_dedup_index_ready = False
+
+    async def exercise_groups():
+        arp_alert = {"attack_type": "ARP Spoofing"}
+        first = await main._claim_email_notification(arp_alert)
+        arp_key = next(iter(collection.docs))
+        duplicate = await main._claim_email_notification({"attack_type": "arp_spoofing"})
+        other_type = await main._claim_email_notification({"attack_type": "DDoS"})
+        collection.docs[arp_key]["expires_at"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+        reopened = await main._claim_email_notification(arp_alert)
+        return first, duplicate, other_type, reopened
+
+    try:
+        result = asyncio.run(exercise_groups())
+    finally:
+        main.email_dedup_collection = original_collection
+        main._email_dedup_index_ready = original_index_ready
+
+    check("correo inicial para el tipo de ataque", result[0])
+    check("repetición del mismo tipo se suprime", not result[1])
+    check("otro tipo de ataque abre su propio grupo", result[2])
+    check("tipo vuelve a notificar tras el periodo de silencio", result[3])
+
+
 def main_test():
+    test_email_deduplication_by_attack_type()
     seed()
     main.ENGINE_API_KEY = ""  # noqa: modo abierto al inicio
     c = TestClient(main.app)

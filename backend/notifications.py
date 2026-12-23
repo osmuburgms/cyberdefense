@@ -17,6 +17,7 @@ import ssl
 from zoneinfo import ZoneInfo
 
 from host_config import segment_for_ip
+from settings import env_or_file
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,7 @@ def load_smtp_settings() -> SMTPSettings:
         host=os.getenv("SMTP_HOST", "").strip(),
         port=port,
         username=username,
-        password=os.getenv("SMTP_PASSWORD", ""),
+        password=env_or_file("SMTP_PASSWORD"),
         sender_email=os.getenv("SMTP_FROM_EMAIL", username).strip(),
         sender_name=os.getenv("SMTP_FROM_NAME", "CyberDefense AI").replace("\r", " ").replace("\n", " ").strip(),
         use_ssl=use_ssl,

@@ -39,7 +39,7 @@ Instala los requisitos del anfitrión y prepara la configuración local:
 
 ```bash
 ./install.sh --docker
-./ips_manager.sh init-config
+./cyberdefense_manager.sh init-config
 ```
 
 `init-config` crea `docker/.env` y `backend/.env` con valores iniciales editables y no sobrescribe archivos existentes. Abre `docker/.env` con tu editor preferido y revisa las interfaces de captura, puertos, modo de mitigación y opciones de auditoría antes de arrancar. La auditoría local con Solana queda habilitada por defecto. `backend/.env` contiene campos SMTP vacíos; complétalos solo si tienes un relay autorizado. Ambos archivos están excluidos de Git; no los compartas ni subas tampoco `docker/.runtime/`.
@@ -47,23 +47,23 @@ Instala los requisitos del anfitrión y prepara la configuración local:
 El arranque completo construye las imágenes que hagan falta, levanta la aplicación y el validador Solana, e inicia el escenario VNX y el detector:
 
 ```bash
-./ips_manager.sh config
-./ips_manager.sh start
-./ips_manager.sh create-users
+./cyberdefense_manager.sh config
+./cyberdefense_manager.sh start
+./cyberdefense_manager.sh create-users
 ```
 
-`create-users` se ejecuta una vez para crear las cuentas iniciales y solicita sus contraseñas. Si las imágenes ya están construidas, no es necesario ejecutar `build` antes de `start`; `start` construye o actualiza los servicios. `./ips_manager.sh build` está disponible para construir imágenes por separado.
+`create-users` se ejecuta una vez para crear las cuentas iniciales y solicita sus contraseñas. Si las imágenes ya están construidas, no es necesario ejecutar `build` antes de `start`; `start` construye o actualiza los servicios. `./cyberdefense_manager.sh build` está disponible para construir imágenes por separado.
 
 Ejecuta el gestor con tu usuario habitual y acceso a Docker, no como `root`. El gestor solicita `sudo` cuando necesita operar VNX u Open vSwitch. El escenario requiere el rootfs indicado en [datacenter_sdn.xml](scenarios/datacenter_sdn.xml); el instalador indica cómo obtenerlo si falta.
 
-El aprovisionamiento desde la topología usa un agente pequeño en el anfitrión, porque VNX/LXC y OVS no están dentro de Docker. `ips_manager.sh start` inicia el agente con privilegios del anfitrión y conecta el backend mediante un socket Unix privado en `docker/.runtime`. El backend sigue ejecutándose sin capacidades Linux adicionales y no recibe el socket de Docker ni acceso a una shell del anfitrión. `ips_manager.sh stop` detiene el agente después de bajar los servicios Docker; el escenario SDN se detiene por separado con `ips_manager.sh stop-sdn`.
+El aprovisionamiento desde la topología usa un agente pequeño en el anfitrión, porque VNX/LXC y OVS no están dentro de Docker. `cyberdefense_manager.sh start` inicia el agente con privilegios del anfitrión y conecta el backend mediante un socket Unix privado en `docker/.runtime`. El backend sigue ejecutándose sin capacidades Linux adicionales y no recibe el socket de Docker ni acceso a una shell del anfitrión. `cyberdefense_manager.sh stop` detiene el agente después de bajar los servicios Docker; el escenario SDN se detiene por separado con `cyberdefense_manager.sh stop-sdn`.
 
 ### Arranques posteriores
 
 Después de haberlo detenido con los comandos de apagado de abajo, vuelve a la carpeta del repositorio y ejecuta:
 
 ```bash
-./ips_manager.sh start
+./cyberdefense_manager.sh start
 ```
 
 Esto levanta el stack completo usando la configuración, las credenciales, el firmante de Solana y los volúmenes persistentes que ya existen. No vuelvas a ejecutar `install.sh` ni `create-users` en cada arranque. Conserva `docker/.runtime/` y los volúmenes de Docker: contienen credenciales, la clave de auditoría y los datos de MongoDB y Solana.
@@ -71,7 +71,7 @@ Esto levanta el stack completo usando la configuración, las credenciales, el fi
 Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detector), usa:
 
 ```bash
-./ips_manager.sh start-core
+./cyberdefense_manager.sh start-core
 ```
 
 `start-core` también deja disponible el agente del anfitrión, pero no inicia VNX; por eso todavía no se pueden crear equipos desde el dashboard hasta que el escenario SDN esté activo. `start-sensor` inicia solo el detector; úsalo cuando VNX ya esté activo y existan las interfaces configuradas en `IPS_INTERFACES`. `start` equivale a preparar el núcleo, iniciar VNX y después iniciar el detector.
@@ -79,7 +79,7 @@ Si quieres levantar solamente los servicios Docker (sin iniciar VNX ni el detect
 ### Verificación rápida
 
 ```bash
-./ips_manager.sh status
+./cyberdefense_manager.sh status
 ```
 
 Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, MongoDB y Solana deben aparecer como conectados. Para comprobar una alerta, abre un evento y revisa que su registro de Solana tenga firma y estado confirmado. Una alerta sintética valida el recorrido de API, MongoDB, Solana y dashboard, pero no prueba por sí sola la detección de IA ni la mitigación SDN.
@@ -88,13 +88,13 @@ Abre `http://127.0.0.1:5173` e inicia sesión. En **Servicios y blockchain**, Mo
 
 Con el escenario VNX activo y una sesión de administrador, pulsa **Añadir equipo** en el panel de topología. El formulario permite definir el nombre, IPv4, segmento, tipo de equipo y sistema operativo (Ubuntu, el único rootfs disponible). Los segmentos actuales son **Servidores** (VLAN 10, `192.168.1.0/24`), **Lab 1** (VLAN 20, `192.168.20.0/24`) y **Lab 2** (VLAN 30, `192.168.30.0/24`). El backend y el agente rechazan nombres/IP duplicados y direcciones que no pertenezcan al segmento elegido.
 
-Al confirmar, VNX crea y conecta únicamente el nuevo LXC sin reiniciar los demás nodos. El inventario se guarda en `docker/.runtime/hosts.json` y el escenario generado en `docker/.runtime/datacenter_sdn.xml`; estos archivos son estado local, no se deben subir al repositorio. La topología vuelve a consultar el inventario y muestra el host en su segmento. Si el agente aparece desconectado, ejecuta `./ips_manager.sh start`; si el escenario no está iniciado, primero levanta VNX con el mismo comando.
+Al confirmar, VNX crea y conecta únicamente el nuevo LXC sin reiniciar los demás nodos. El inventario se guarda en `docker/.runtime/hosts.json` y el escenario generado en `docker/.runtime/datacenter_sdn.xml`; estos archivos son estado local, no se deben subir al repositorio. La topología vuelve a consultar el inventario y muestra el host en su segmento. Si el agente aparece desconectado, ejecuta `./cyberdefense_manager.sh start`; si el escenario no está iniciado, primero levanta VNX con el mismo comando.
 
-El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes locales del despliegue están en `docker/.env`; se crea con `./ips_manager.sh init-config`.
+El navegador usa la API por el mismo origen a través de Nginx. MongoDB queda en la red privada de Compose y OpenFlow y las API locales escuchan en loopback del anfitrión. Para usar el dashboard desde otras PC, publícalo mediante un proxy HTTPS de la red de gestión. Los ajustes locales del despliegue están en `docker/.env`; se crea con `./cyberdefense_manager.sh init-config`.
 
 ### Acceso al host `attacker` y pruebas seguras
 
-Con el escenario VNX en ejecución (`./ips_manager.sh start`), abre una terminal del anfitrión y entra al contenedor:
+Con el escenario VNX en ejecución (`./cyberdefense_manager.sh start`), abre una terminal del anfitrión y entra al contenedor:
 
 ```bash
 sudo lxc-attach -n attacker -- /bin/bash -l
@@ -129,54 +129,54 @@ La respuesta confirma que el backend aceptó el evento. Luego revisa en el dashb
 
 ### Apagado completo y conservación de datos
 
-Si iniciaste todo con `./ips_manager.sh start`, detén primero el escenario de red y luego los contenedores:
+Si iniciaste todo con `./cyberdefense_manager.sh start`, detén primero el escenario de red y luego los contenedores:
 
 ```bash
-./ips_manager.sh stop-sdn
-./ips_manager.sh stop
+./cyberdefense_manager.sh stop-sdn
+./cyberdefense_manager.sh stop
 ```
 
 `stop-sdn` detiene el detector y apaga el escenario VNX; puede solicitar la contraseña de `sudo`. `stop` detiene y elimina los contenedores y redes de Compose, pero **conserva los volúmenes** de MongoDB y Solana y los archivos de `docker/.runtime/`. Comprueba el apagado con:
 
 ```bash
-./ips_manager.sh status
+./cyberdefense_manager.sh status
 docker ps --filter name=cyberdefense
 ```
 
-Si solo habías ejecutado `start-core` y no iniciaste VNX, basta con `./ips_manager.sh stop`. No uses `docker compose down -v` ni borres `docker/.runtime/` para liberar recursos: podrías perder los datos, el ledger o el firmante. `stop-sdn` y `stop` no detienen el servicio Docker del anfitrión ni Open vSwitch, que pueden ser compartidos con otros proyectos.
+Si solo habías ejecutado `start-core` y no iniciaste VNX, basta con `./cyberdefense_manager.sh stop`. No uses `docker compose down -v` ni borres `docker/.runtime/` para liberar recursos: podrías perder los datos, el ledger o el firmante. `stop-sdn` y `stop` no detienen el servicio Docker del anfitrión ni Open vSwitch, que pueden ser compartidos con otros proyectos.
 
 ### Comandos del gestor
 
-Ejecuta `./ips_manager.sh --help` para ver la lista en el sistema. Los comandos principales son:
+Ejecuta `./cyberdefense_manager.sh --help` para ver la lista en el sistema. Los comandos principales son:
 
 | Comando | Función |
 | --- | --- |
-| `./ips_manager.sh init-config` | Genera `docker/.env` y `backend/.env` si no existen; conserva archivos existentes. |
-| `./ips_manager.sh build` | Construye las imágenes de los servicios. |
-| `./ips_manager.sh config` | Valida la configuración de Compose sin imprimir sus valores. |
-| `./ips_manager.sh start` | Arranque completo: núcleo, VNX y detector. |
-| `./ips_manager.sh start-core` | Arranca los servicios Docker sin VNX ni detector. |
-| `./ips_manager.sh start-sensor` | Arranca el detector cuando la red y sus interfaces ya están disponibles. |
-| `./ips_manager.sh status` | Muestra estado y salud de los servicios, incluidos los perfiles. |
-| `./ips_manager.sh create-users` | Crea las cuentas iniciales; normalmente solo se usa en la primera instalación. |
-| `./ips_manager.sh setup-audit [clave.json]` | Prepara el firmante local de auditoría; opcionalmente, importa una clave existente. |
-| `./ips_manager.sh stop-sdn` | Detiene el detector y apaga el escenario VNX. |
-| `./ips_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
-| `./ips_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
-| `./ips_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
-| `./ips_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
+| `./cyberdefense_manager.sh init-config` | Genera `docker/.env` y `backend/.env` si no existen; conserva archivos existentes. |
+| `./cyberdefense_manager.sh build` | Construye las imágenes de los servicios. |
+| `./cyberdefense_manager.sh config` | Valida la configuración de Compose sin imprimir sus valores. |
+| `./cyberdefense_manager.sh start` | Arranque completo: núcleo, VNX y detector. |
+| `./cyberdefense_manager.sh start-core` | Arranca los servicios Docker sin VNX ni detector. |
+| `./cyberdefense_manager.sh start-sensor` | Arranca el detector cuando la red y sus interfaces ya están disponibles. |
+| `./cyberdefense_manager.sh status` | Muestra estado y salud de los servicios, incluidos los perfiles. |
+| `./cyberdefense_manager.sh create-users` | Crea las cuentas iniciales; normalmente solo se usa en la primera instalación. |
+| `./cyberdefense_manager.sh setup-audit [clave.json]` | Prepara el firmante local de auditoría; opcionalmente, importa una clave existente. |
+| `./cyberdefense_manager.sh stop-sdn` | Detiene el detector y apaga el escenario VNX. |
+| `./cyberdefense_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
+| `./cyberdefense_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
+| `./cyberdefense_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
+| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
 
-En **Servicios y blockchain → Mantenimiento del switch**, el dashboard muestra las reglas DROP activas del IPS y permite desbloquear un host sin retirar las reglas de los demás. `./ips_manager.sh clean-switch` se conserva para retirar todas las reglas del IPS de una vez. Consulta la [guía de pruebas de alertas y mitigación](docs/pruebas-dashboard-y-mitigacion.md).
+En **Servicios y blockchain → Mantenimiento del switch**, el dashboard muestra las reglas DROP activas del IPS y permite desbloquear un host sin retirar las reglas de los demás. `./cyberdefense_manager.sh clean-switch` se conserva para retirar todas las reglas del IPS de una vez. Consulta la [guía de pruebas de alertas y mitigación](docs/pruebas-dashboard-y-mitigacion.md).
 
-Si ya tenías una configuración local para VNX, ajusta `IPS_MITIGATION_ENABLED=true` en `docker/.env` y ejecuta `./ips_manager.sh start` para usar las imágenes actualizadas.
+Si ya tenías una configuración local para VNX, ajusta `IPS_MITIGATION_ENABLED=true` en `docker/.env` y ejecuta `./cyberdefense_manager.sh start` para usar las imágenes actualizadas.
 
 ### Auditoría local con Solana
 
-El perfil `audit` está habilitado por defecto en la configuración inicial que crea `./ips_manager.sh init-config`. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas si hace falta. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./ips_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
+El perfil `audit` está habilitado por defecto en la configuración inicial que crea `./cyberdefense_manager.sh init-config`. Construye el validador Agave 3.1.10 para `linux/amd64` con RPC privado, ledger persistente y un [perfil seccomp específico](docker/solana/NOTICE.seccomp) para las llamadas `io_uring` que necesita esa versión. El primer `start` o `start-core` prepara un firmante de pruebas si hace falta. Si vas a reutilizar un firmante de laboratorio, prepara su ruta antes del primer arranque con `./cyberdefense_manager.sh setup-audit /ruta/a/clave.json`. Conserva el firmante y su ledger juntos.
 
-Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED=true` y `COMPOSE_PROFILES=audit` en `docker/.env` y ejecuta `./ips_manager.sh start-core`. Para operar con la auditoría desactivada, usa `SOLANA_ENABLED=false` y retira `audit` de `COMPOSE_PROFILES`.
+Para activar la auditoría en una instalación previa, establece `SOLANA_ENABLED=true` y `COMPOSE_PROFILES=audit` en `docker/.env` y ejecuta `./cyberdefense_manager.sh start-core`. Para operar con la auditoría desactivada, usa `SOLANA_ENABLED=false` y retira `audit` de `COMPOSE_PROFILES`.
 
 ### Topología SDN de VNX
 
@@ -213,15 +213,15 @@ Roles implementados:
 
 ### Notificaciones por correo
 
-FastAPI guarda cada detección en MongoDB y envía en segundo plano un mensaje a `osmuburg@espol.edu.ec` y `nfazu@espol.edu.ec` a través del relay SMTP. El mensaje describe la detección que abrió el grupo e incluye hora, severidad, confianza, IP de origen, equipo e IP de destino, subred y VLAN si se conocen, puerto, acción reportada e ID de la alerta.
+FastAPI guarda cada detección en MongoDB y envía en segundo plano un mensaje a `osmuburg@gmail.com` a través del relay SMTP. El mensaje describe la detección que abrió el grupo e incluye hora, severidad, confianza, IP de origen, equipo e IP de destino, subred y VLAN si se conocen, puerto, acción reportada e ID de la alerta.
 
 Las detecciones se agrupan por tipo de ataque aunque varíen el equipo, el puerto o la acción. Tras `EMAIL_DEDUP_SECONDS` segundos sin nuevas detecciones de ese tipo, la siguiente genera otro aviso. El valor predeterminado es 60 segundos. Todas las detecciones quedan en **Eventos y análisis**, donde se puede revisar el estado de correo de cada evento. El estado de envío refleja la aceptación por el relay SMTP. La recepción se comprueba en las bandejas de correo.
 
-1. Ejecuta `./ips_manager.sh init-config` si aún no existe `backend/.env`. Completa `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` y `SMTP_FROM_EMAIL` con los datos del relay autorizado. Para STARTTLS, normalmente en el puerto 587, usa `SMTP_USE_SSL=false` y `SMTP_STARTTLS=true`. Para TLS implícito, normalmente en el puerto 465, usa `SMTP_USE_SSL=true` y `SMTP_STARTTLS=false`. Para un relay local de pruebas sin TLS, configura ambos en `false` y usa el puerto del relay. En los tres modos se requiere autenticación.
-2. Para comprobar el correo, escribe las direcciones de prueba acordadas en `EMAIL_RECIPIENTS`, separadas por comas. Conserva `EMAIL_MIN_SEVERITY=BAJA` para incluir el evento sintético del README. Ejecuta `./ips_manager.sh start-core` para construir y desplegar la versión actualizada. Para cambios posteriores en `backend/.env`, ejecuta `./ips_manager.sh restart-backend`.
+1. Ejecuta `./cyberdefense_manager.sh init-config` si aún no existe `backend/.env`. Para Gmail, activa la verificación en dos pasos y genera una contraseña de aplicación. Configura `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME=osmuburg@gmail.com`, `SMTP_PASSWORD` con la contraseña de aplicación y `SMTP_FROM_EMAIL=osmuburg@gmail.com`. Usa `SMTP_USE_SSL=false` y `SMTP_STARTTLS=true`. También puedes guardar la clave fuera del archivo de entorno y configurar `SMTP_PASSWORD_FILE` con la ruta del secreto disponible dentro del contenedor. No pegues la clave en el código ni la compartas; `backend/.env` se excluye de Git y se crea con permisos restringidos.
+2. Para comprobar el correo, escribe las direcciones de prueba acordadas en `EMAIL_RECIPIENTS`, separadas por comas. Conserva `EMAIL_MIN_SEVERITY=BAJA` para incluir el evento sintético del README. Ejecuta `./cyberdefense_manager.sh start-core` para construir y desplegar la versión actualizada. Para cambios posteriores en `backend/.env`, ejecuta `./cyberdefense_manager.sh restart-backend`.
 3. Entra como administrador y usa la prueba de correo de grupo en **Usuarios**. Comprueba en las bandejas de prueba la llegada del mensaje **PRUEBA SIMULADA**. La prueba de una cuenta sigue disponible desde la fila de ese usuario. Ambas pruebas usan datos sintéticos sin registrar una alerta ni modificar la red.
-4. Con el grupo de prueba activo, ejecuta dos veces en menos de 60 segundos el [envío de evento sintético](#acceso-al-host-attacker-y-pruebas-seguras), o ajusta el plazo al valor de `EMAIL_DEDUP_SECONDS`. Comprueba que aparezcan dos alertas en el panel y llegue un solo aviso a cada bandeja. Puedes consultar `./ips_manager.sh logs-backend` para ver el resultado del envío y la detección repetida.
-5. Restablece `EMAIL_RECIPIENTS=osmuburg@espol.edu.ec,nfazu@espol.edu.ec` y ejecuta `./ips_manager.sh restart-backend`. Si omites la variable se usa esa misma lista. Para obtener los destinatarios desde MongoDB, define `EMAIL_RECIPIENTS=` y asigna el correo a las cuentas activas con rol `operator` o `admin` en **Usuarios**.
+4. Con el grupo de prueba activo, ejecuta dos veces en menos de 60 segundos el [envío de evento sintético](#acceso-al-host-attacker-y-pruebas-seguras), o ajusta el plazo al valor de `EMAIL_DEDUP_SECONDS`. Comprueba que aparezcan dos alertas en el panel y llegue un solo aviso a cada bandeja. Puedes consultar `./cyberdefense_manager.sh logs-backend` para ver el resultado del envío y la detección repetida.
+5. Restablece `EMAIL_RECIPIENTS=osmuburg@gmail.com` y ejecuta `./cyberdefense_manager.sh restart-backend`. Si omites la variable se usa esa misma dirección. Para obtener los destinatarios desde MongoDB, define `EMAIL_RECIPIENTS=` y asigna el correo a las cuentas activas con rol `operator` o `admin` en **Usuarios**.
 
 ---
 
@@ -339,7 +339,7 @@ cyberdefense/
 ├── docker/                # Stack Compose y configuración de servicios
 ├── docs/                  # Guías y manuales (instalación, pasos IPS, VNX host)
 ├── scripts/               # Aprovisionamiento de attacker/objetivos y helper de laboratorio
-├── ips_manager.sh         # Orquestador del sistema
+├── cyberdefense_manager.sh         # Orquestador del sistema
 ├── install.sh             # Instalador automático
 ├── all_versions.sh        # Verificación de versiones
 └── structure.sh           # Muestra el árbol del proyecto
@@ -354,9 +354,9 @@ cyberdefense/
 | `Can't locate Readonly.pm` al ejecutar VNX | `./install.sh --docker` instala `libreadonly-perl` y comprueba VNX. |
 | VNX indica que faltan `qemu-img` o `wmctrl` | Instala `qemu-utils` y `wmctrl` con `sudo apt install -y qemu-utils wmctrl`, y vuelve a ejecutar `./install.sh --docker`. Las versiones nuevas del instalador incluyen estas dependencias. |
 | Error de LXC con `ubuntu.common.conf` | El gestor crea la referencia a `common.conf` si el archivo de compatibilidad falta. Si sigue fallando, revisa el rootfs y el error de VNX en Ubuntu. |
-| Dashboard sin API o MongoDB no disponible | Revisa `./ips_manager.sh status` y `./ips_manager.sh logs-backend`. |
-| El detector no está saludable | Comprueba `IPS_INTERFACES` y `./ips_manager.sh logs-ia`. Las interfaces deben existir en Ubuntu antes de iniciar el detector. |
-| OVS no se conecta a Ryu | Verifica que el puerto local `6653` esté libre antes de arrancar y consulta `./ips_manager.sh logs-ryu`. |
+| Dashboard sin API o MongoDB no disponible | Revisa `./cyberdefense_manager.sh status` y `./cyberdefense_manager.sh logs-backend`. |
+| El detector no está saludable | Comprueba `IPS_INTERFACES` y `./cyberdefense_manager.sh logs-ia`. Las interfaces deben existir en Ubuntu antes de iniciar el detector. |
+| OVS no se conecta a Ryu | Verifica que el puerto local `6653` esté libre antes de arrancar y consulta `./cyberdefense_manager.sh logs-ryu`. |
 
 ---
 

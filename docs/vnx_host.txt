@@ -1,7 +1,7 @@
 Preparación de attacker en VNX
 ==============================
 
-`ips_manager.sh start` conecta attacker a `virbr0`, espera a que obtenga una
+`cyberdefense_manager.sh start` conecta attacker a `virbr0`, espera a que obtenga una
 ruta por defecto y DNS, e instala las herramientas automáticamente. En la
 topología, `virbr0` es la interfaz de salida; las otras tres interfaces se usan
 para las VLAN del laboratorio.

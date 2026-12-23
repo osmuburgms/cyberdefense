@@ -14,9 +14,9 @@ MITIGATION_COOKIE="0x4359444546450001/0xffffffffffffffff"
 
 usage() {
     cat <<'TEXT'
-Uso: ./ips_manager.sh {init-config|build|config|start|start-core|start-sensor|stop|stop-sdn|status}
-     ./ips_manager.sh {create-users|setup-audit [clave.json]|clean-switch|restart-backend|restart-ia}
-     ./ips_manager.sh {logs-backend|logs-ryu|logs-ia}
+Uso: ./cyberdefense_manager.sh {init-config|build|config|start|start-core|start-sensor|stop|stop-sdn|status}
+     ./cyberdefense_manager.sh {create-users|setup-audit [clave.json]|clean-switch|restart-backend|restart-ia}
+     ./cyberdefense_manager.sh {logs-backend|logs-ryu|logs-ia}
 TEXT
 }
 
@@ -78,7 +78,7 @@ SMTP_STARTTLS=true
 SMTP_TIMEOUT=15
 
 # Destinatarios separados por comas. Vacío usa las cuentas activas con correo.
-EMAIL_RECIPIENTS=osmuburg@espol.edu.ec,nfazu@espol.edu.ec
+EMAIL_RECIPIENTS=osmuburg@gmail.com
 # BAJA, MEDIA, ALTA o CRÍTICA.
 EMAIL_MIN_SEVERITY=BAJA
 # Segundos sin nuevas detecciones del mismo tipo para abrir otro grupo.
@@ -123,7 +123,7 @@ initialize_state() {
 
 compose() {
     local env_file="$DOCKER_DIR/.env"
-    [[ -f "$env_file" ]] || fail "No existe $env_file. Ejecuta ./ips_manager.sh init-config y revisa la configuración."
+    [[ -f "$env_file" ]] || fail "No existe $env_file. Ejecuta ./cyberdefense_manager.sh init-config y revisa la configuración."
     docker compose --project-directory "$DOCKER_DIR" --env-file "$env_file" -f "$DOCKER_DIR/compose.yml" "$@"
 }
 
@@ -192,7 +192,7 @@ start_sdn() {
         fi
         sleep 1
     done
-    fail "$SWITCH no estableció OpenFlow con Ryu. Revisa ./ips_manager.sh logs-ryu."
+    fail "$SWITCH no estableció OpenFlow con Ryu. Revisa ./cyberdefense_manager.sh logs-ryu."
 }
 
 start_host_agent() {
@@ -340,7 +340,7 @@ PY
 
 case "${1:-}" in
     init-config)
-        [[ $# -eq 1 ]] || fail "Uso: ./ips_manager.sh init-config"
+        [[ $# -eq 1 ]] || fail "Uso: ./cyberdefense_manager.sh init-config"
         init_config
         exit
         ;;
@@ -395,7 +395,7 @@ case "$1" in
         compose exec backend python crear_usuarios_iniciales.py
         ;;
     setup-audit)
-        [[ $# -le 2 ]] || fail "Uso: ./ips_manager.sh setup-audit [clave.json]"
+        [[ $# -le 2 ]] || fail "Uso: ./cyberdefense_manager.sh setup-audit [clave.json]"
         setup_audit "${2:-}"
         ;;
     clean-switch)

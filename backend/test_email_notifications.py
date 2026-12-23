@@ -1,9 +1,11 @@
 from dataclasses import replace
+import os
 from smtplib import SMTPServerDisconnected
+import tempfile
 import unittest
 from unittest.mock import ANY, call, patch
 
-from notifications import SMTPSettings, build_security_email, send_email
+from notifications import SMTPSettings, build_security_email, load_smtp_settings, send_email
 
 
 SMTP_SETTINGS = SMTPSettings(
@@ -22,6 +24,18 @@ RECIPIENTS = ["operador@example.test", "soporte@example.test"]
 
 
 class EmailDeliveryTests(unittest.TestCase):
+    def test_smtp_password_can_be_loaded_from_a_secret_file(self):
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as secret:
+            secret.write("gmail-app-password\n")
+            secret.flush()
+            with patch.dict(os.environ, {
+                "SMTP_PASSWORD": "",
+                "SMTP_PASSWORD_FILE": secret.name,
+            }, clear=False):
+                settings = load_smtp_settings()
+
+        self.assertEqual(settings.password, "gmail-app-password")
+
     @patch("notifications.smtplib.SMTP", autospec=True)
     def test_sends_a_single_message_to_both_recipients_with_starttls(self, smtp):
         server = smtp.return_value

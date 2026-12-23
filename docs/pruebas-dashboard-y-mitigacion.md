@@ -20,7 +20,7 @@ Comprueba que los servicios estén arriba y que OVS tenga el controlador conecta
 
 ```bash
 cd ~/cyberdefense
-./ips_manager.sh status
+./cyberdefense_manager.sh status
 sudo ovs-vsctl --columns=target,is_connected list Controller
 ```
 
@@ -354,7 +354,7 @@ sudo ovs-ofctl -O OpenFlow13 dump-flows SDN_Net
 Busca la regla de prioridad `100` con origen `192.168.1.50` y sin acciones de salida. Desbloquea el host en el dashboard antes de la siguiente prueba para volver a comprobar la instalación del DROP. Si necesitas retirar todas las reglas de una vez:
 
 ```bash
-./ips_manager.sh clean-switch
+./cyberdefense_manager.sh clean-switch
 ```
 
 Para liberar solo el host probado, ve en el dashboard a **Servicios y blockchain → Mantenimiento del switch**, localízalo en **Bloqueos activos por host** y pulsa **Desbloquear host**. Esa acción retira sus reglas DROP y conserva las de otros hosts. `clean-switch` sigue disponible para retirar todas las reglas del IPS y restablecer el estado global.

@@ -189,7 +189,7 @@ install_docker_host() {
     docker buildx version
     if ! docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
         sudo docker info --format '{{.ServerVersion}}' >/dev/null
-        echo "El usuario que ejecute ips_manager.sh necesita acceso al daemon de Docker." >&2
+        echo "El usuario que ejecute cyberdefense_manager.sh necesita acceso al daemon de Docker." >&2
         echo "Si está autorizado para administrar Docker, agrégalo al grupo docker y vuelve a iniciar sesión." >&2
     fi
 
@@ -210,8 +210,8 @@ install_docker_host() {
     fi
 
     echo "Preparación del anfitrión completada."
-    echo "Genera la configuración local con ./ips_manager.sh init-config y revisa docker/.env."
-    echo "Construye y levanta los servicios con ./ips_manager.sh build y ./ips_manager.sh start."
+    echo "Genera la configuración local con ./cyberdefense_manager.sh init-config y revisa docker/.env."
+    echo "Construye y levanta los servicios con ./cyberdefense_manager.sh build y ./cyberdefense_manager.sh start."
 }
 
 if [ "${1:-}" = "--docker" ]; then

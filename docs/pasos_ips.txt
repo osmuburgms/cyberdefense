@@ -1,14 +1,14 @@
 cd ~/cyberdefense/
-./ips_manager.sh start
-./ips_manager.sh logs-ia
-./ips_manager.sh logs-backend
-./ips_manager.sh logs-ryu
-./ips_manager.sh clean-switch
-./ips_manager.sh restart-ia
-./ips_manager.sh restart-backend
-./ips_manager.sh stop
+./cyberdefense_manager.sh start
+./cyberdefense_manager.sh logs-ia
+./cyberdefense_manager.sh logs-backend
+./cyberdefense_manager.sh logs-ryu
+./cyberdefense_manager.sh clean-switch
+./cyberdefense_manager.sh restart-ia
+./cyberdefense_manager.sh restart-backend
+./cyberdefense_manager.sh stop
 
-# Desde la consola VNX de attacker (ips_manager.sh start prepara los servicios)
+# Desde la consola VNX de attacker (cyberdefense_manager.sh start prepara los servicios)
 /root/lab_attacks.sh arp servers
 /root/lab_attacks.sh dos lab1
 /root/lab_attacks.sh bruteforce all

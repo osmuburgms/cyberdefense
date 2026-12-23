@@ -78,4 +78,4 @@ done
 
 Hydra necesita SSH abierto y autenticación por contraseña habilitada. El comando usa un solo hilo, espera entre conexiones y se detiene al encontrar una contraseña ([manual de Hydra](https://github.com/vanhauser-thc/thc-hydra/blob/master/hydra.1)).
 
-Puedes observar el detector con `./ips_manager.sh logs-ia` en la terminal del proyecto o desde el panel de eventos. Después de una alerta, `./ips_manager.sh clean-switch` limpia las reglas de bloqueo que dejó el IPS.
+Puedes observar el detector con `./cyberdefense_manager.sh logs-ia` en la terminal del proyecto o desde el panel de eventos. Después de una alerta, `./cyberdefense_manager.sh clean-switch` limpia las reglas de bloqueo que dejó el IPS.

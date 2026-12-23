@@ -28,7 +28,7 @@ targets_for_group() {
 run_arp() {
   local group="${1:-all}"
   if ! command -v arpspoof >/dev/null 2>&1; then
-    echo "Falta arpspoof; ejecuta ips_manager.sh start para instalar dsniff." >&2
+    echo "Falta arpspoof; ejecuta cyberdefense_manager.sh start para instalar dsniff." >&2
     return 1
   fi
   case "$group" in
@@ -97,7 +97,7 @@ Ejemplos:
   /root/lab_attacks.sh arp servers
   /root/lab_attacks.sh dos lab1
   /root/lab_attacks.sh bruteforce all
-Los ataques no se ejecutan automáticamente al iniciar ips_manager.sh.
+Los ataques no se ejecutan automáticamente al iniciar cyberdefense_manager.sh.
 EOF
 }
 

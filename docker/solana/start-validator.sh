@@ -3,7 +3,7 @@ set -eu
 
 mint_file=/run/cyberdefense/signer-address
 if [ ! -s "$mint_file" ]; then
-    echo "Ejecuta ips_manager.sh setup-audit para preparar la dirección del firmante." >&2
+    echo "Ejecuta cyberdefense_manager.sh setup-audit para preparar la dirección del firmante." >&2
     exit 1
 fi
 

@@ -108,7 +108,7 @@ if SOLANA_ENABLED:
 # - Sesión con JWT Bearer (12 h). Sin estado en servidor (logout = el cliente
 #   descarta el token).
 # - El motor de IA no hace login: usa X-API-Key compartida (IPS_API_KEY o el
-#   fichero ~/cyberdefense/.engine_key que genera ips_manager.sh). Si no hay
+#   fichero ~/cyberdefense/.engine_key que genera cyberdefense_manager.sh). Si no hay
 #   clave configurada, POST /api/alerts queda abierto (modo desarrollo).
 JWT_EXP_HOURS = 12
 
@@ -284,7 +284,7 @@ async def require_admin(user: dict = Depends(get_current_user)):
 
 
 async def engine_or_user(request: Request):
-    """Para llamadas máquina-a-máquina (motor IA, ips_manager.sh): acepta JWT
+    """Para llamadas máquina-a-máquina (motor IA, cyberdefense_manager.sh): acepta JWT
     de usuario o X-API-Key del motor. Si no hay clave configurada, abierto."""
     if ENGINE_API_KEY:
         key = (request.headers.get("x-api-key") or "").strip()
@@ -360,7 +360,7 @@ class EmailTestModel(BaseModel):
 
 
 EMAIL_SEVERITY_ORDER = {"BAJA": 1, "MEDIA": 2, "ALTA": 3, "CRÍTICA": 4, "CRITICA": 4}
-DEFAULT_EMAIL_RECIPIENTS = "osmuburg@espol.edu.ec,nfazu@espol.edu.ec"
+DEFAULT_EMAIL_RECIPIENTS = "osmuburg@gmail.com"
 _email_dedup_index_ready = False
 
 
@@ -990,7 +990,7 @@ def _sudo_hint(output: str) -> str:
     if _is_sudo_auth_error(output):
         return "\n" + _sudo_nopasswd_hint() + "\nLuego, reconecta la consola web."
     if "container" in low and ("not running" in low or "not exist" in low or "no existe" in low or "stopped" in low):
-        return "\n[ayuda] El contenedor no está corriendo. Levanta la red con ./ips_manager.sh start"
+        return "\n[ayuda] El contenedor no está corriendo. Levanta la red con ./cyberdefense_manager.sh start"
     return ""
 
 def is_block_action(action_taken: str) -> bool:
@@ -1375,7 +1375,7 @@ async def get_switch_status(_user: dict = Depends(get_current_user)):
 
 @app.post("/api/switch-status/clear")
 async def clear_switch_status(_auth=Depends(engine_or_user)):
-    """Llamado por ips_manager.sh cuando se ejecuta clean-switch: el bloqueo ya no existe de verdad"""
+    """Llamado por cyberdefense_manager.sh cuando se ejecuta clean-switch: el bloqueo ya no existe de verdad"""
     await status_collection.update_one(
         {"_id": "network"},
         {"$set": {"blocked": False, "updated_at": datetime.now(timezone.utc).isoformat(), "reason": None}},
@@ -1484,7 +1484,7 @@ async def unblock_switch_host(body: SwitchUnblockModel, _user: dict = Depends(ge
 
 
 # ---------------------------------------------------------------------------
-# LIMPIEZA DEL SWITCH DESDE EL DASHBOARD (equivale a ./ips_manager.sh clean-switch)
+# LIMPIEZA DEL SWITCH DESDE EL DASHBOARD (equivale a ./cyberdefense_manager.sh clean-switch)
 # ---------------------------------------------------------------------------
 # Secuencia del script: parar Ryu, borrar flujos OVS, reiniciar Ryu y limpiar
 # el flag en Mongo. Sin parámetros del usuario (comandos fijos) para que sea

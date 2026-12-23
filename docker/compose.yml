@@ -6,8 +6,8 @@ services:
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: cyberdefense_admin
-      MONGO_INITDB_ROOT_PASSWORD: ${IPS_MONGO_ROOT_PASSWORD:?Inicializa las credenciales con ips_manager.sh}
-      IPS_MONGO_PASSWORD: ${IPS_MONGO_PASSWORD:?Inicializa las credenciales con ips_manager.sh}
+      MONGO_INITDB_ROOT_PASSWORD: ${IPS_MONGO_ROOT_PASSWORD:?Inicializa las credenciales con cyberdefense_manager.sh}
+      IPS_MONGO_PASSWORD: ${IPS_MONGO_PASSWORD:?Inicializa las credenciales con cyberdefense_manager.sh}
     volumes:
       - mongo_data:/data/db
       - ./mongo-init.js:/docker-entrypoint-initdb.d/10-cyberdefense.js:ro
@@ -25,8 +25,8 @@ services:
     user: "${IPS_UID:-1000}:${IPS_GID:-1000}"
     environment:
       MONGO_URL: mongodb://cyberdefense:${IPS_MONGO_PASSWORD}@mongodb:27017/cyberdefense
-      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
-      IPS_JWT_SECRET: ${IPS_JWT_SECRET:?Inicializa las credenciales con ips_manager.sh}
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
+      IPS_JWT_SECRET: ${IPS_JWT_SECRET:?Inicializa las credenciales con cyberdefense_manager.sh}
       IPS_HOST_AGENT_SOCKET: /run/cyberdefense/host-agent.sock
       SOLANA_ENABLED: ${SOLANA_ENABLED:-false}
       SOLANA_URL: http://solana:8899
@@ -42,7 +42,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ${IPS_HOST_AGENT_SOCKET:?Inicia el agente de aprovisionamiento con ips_manager.sh}
+        source: ${IPS_HOST_AGENT_SOCKET:?Inicia el agente de aprovisionamiento con cyberdefense_manager.sh}
         target: /run/cyberdefense/host-agent.sock
         bind:
           create_host_path: false
@@ -82,7 +82,7 @@ services:
     build: ../controller
     restart: unless-stopped
     environment:
-      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
     ports:
       - "127.0.0.1:6653:6653"
       - "127.0.0.1:${IPS_RYU_API_PORT:-8080}:8080"
@@ -97,7 +97,7 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con ips_manager.sh}
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
       IPS_BACKEND_API_URL: http://127.0.0.1:${IPS_BACKEND_PORT:-8001}/api/alerts
       IPS_RYU_API_URL: http://127.0.0.1:${IPS_RYU_API_PORT:-8080}/ips/block
       IPS_INTERFACES: ${IPS_INTERFACES:-attacker-e1,attacker-e2,attacker-e3}
