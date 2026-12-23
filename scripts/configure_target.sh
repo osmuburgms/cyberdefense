@@ -9,6 +9,7 @@ fi
 # VNX id=2 es eth2: la interfaz DHCP temporal conectada a virbr0. eth1 es la
 # interfaz SDN principal y debe permanecer activa para conservar la VLAN.
 PROVISIONING_IF=eth2
+SDN_IF=eth1
 
 disable_provisioning_nic() {
   if ip link show dev "$PROVISIONING_IF" >/dev/null 2>&1; then
@@ -57,4 +58,19 @@ fi
 
 disable_provisioning_nic
 trap - EXIT
-echo "SSH (22) y HTTP (8080) activos; eth2 de aprovisionamiento apagada y eth1 SDN activa."
+
+# La salida a Internet cruza el switch SDN: el nodo gateway ocupa la dirección
+# .1 de cada VLAN.
+SDN_ADDRESS="$(ip -o -4 addr show dev "$SDN_IF" | awk '{sub("/.*", "", $4); print $4; exit}')"
+if [[ -z "$SDN_ADDRESS" ]]; then
+  echo "$SDN_IF no tiene una dirección IPv4 de la red SDN." >&2
+  exit 1
+fi
+GATEWAY="${SDN_ADDRESS%.*}.1"
+ip route replace default via "$GATEWAY" dev "$SDN_IF"
+if [[ -L /etc/resolv.conf ]]; then
+  unlink /etc/resolv.conf
+fi
+printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions timeout:2 attempts:2\n' > /etc/resolv.conf
+
+echo "SSH (22) y HTTP (8080) activos; eth2 de aprovisionamiento apagada y salida a Internet por $GATEWAY ($SDN_IF)."

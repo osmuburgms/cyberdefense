@@ -164,7 +164,7 @@ Ejecuta `./cyberdefense_manager.sh --help` para ver la lista en el sistema. Los 
 | `./cyberdefense_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
 | `./cyberdefense_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
 | `./cyberdefense_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
-| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
+| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` / `logs-firewall` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
 
@@ -225,6 +225,26 @@ Las detecciones se agrupan por tipo de ataque aunque varíen el equipo, el puert
 
 ---
 
+## Firewall del administrador
+
+El administrador bloquea o permite tráfico por origen, destino, protocolo y puerto. El backend guarda las reglas en MongoDB, el servicio `firewall/` decide cuáles están vigentes y `controller/firewall_rules.py` las instala en el switch. Todavía no tiene pantalla en el dashboard.
+
+```json
+{"name": "Laboratorio 1 sin acceso web al sitio", "action": "block",
+ "source": "192.168.20.0/24", "destination": "203.0.113.10",
+ "protocol": "tcp", "ports": [80, 443], "expires_at": null}
+```
+
+- `block` es la lista negra y `allow` la lista blanca. Orden de prioridad: bloqueo del IPS, lista blanca, lista negra, tráfico normal.
+- `expires_at` (fecha con zona horaria) retira la regla sola al llegar la hora.
+- `state` indica lo que confirmó el switch: `applied`, `pending`, `disabled`, `expired` o `unknown` si el motor no responde.
+- Un bloqueo corta los paquetes en el sentido origen → destino. Sin protocolo ni puerto también impide las respuestas a conexiones iniciadas por el destino.
+- Solo cubre IPv4 y tráfico que cruza `SDN_Net`. Si Ryu o el motor se detienen, el switch conserva las reglas.
+
+Con Linux 6.19 o posterior, `mongo:8.0` no arranca. Añade `IPS_MONGO_IMAGE=mongo:7.0` a `docker/.env` en una instalación nueva o en una que ya use 7.0; no abras con 7.0 datos creados con 8.0.
+
+---
+
 ## API principal
 
 | Método | Ruta | Acceso |
@@ -245,6 +265,8 @@ Las detecciones se agrupan por tipo de ataque aunque varíen el equipo, el puert
 | GET | `/api/switch-status` | JWT |
 | POST | `/api/switch/clean` | JWT, ejecución nativa |
 | POST | `/api/switch-status/clear` | JWT o `X-API-Key` |
+| GET / POST | `/api/firewall/rules` | GET: todos · POST: admin |
+| PUT / PATCH / DELETE | `/api/firewall/rules/{id}` | admin · PATCH solo activa o desactiva |
 | GET | `/api/blockchain/diag`, `/api/blockchain/tx/{sig}` | JWT |
 | GET | `/api/health` | JWT |
 | GET | `/health/live`, `/health/ready` | comprobaciones locales de proceso y MongoDB |

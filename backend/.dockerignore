@@ -5,4 +5,5 @@
 !notifications.py
 !settings.py
 !host_config.py
+!firewall_api.py
 !crear_usuarios_iniciales.py

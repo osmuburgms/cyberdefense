@@ -2,7 +2,8 @@ name: cyberdefense
 
 services:
   mongodb:
-    image: mongo:8.0
+    # mongo:8.0 no arranca con Linux 6.19 o posterior (SERVER-121912).
+    image: ${IPS_MONGO_IMAGE:-mongo:8.0}
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: cyberdefense_admin
@@ -89,6 +90,25 @@ services:
     networks: [control]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+
+  firewall:
+    build: ../firewall
+    init: true
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://cyberdefense:${IPS_MONGO_PASSWORD}@mongodb:27017/cyberdefense
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
+      IPS_RYU_FIREWALL_URL: http://ryu:8080/firewall/rules
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      ryu:
+        condition: service_healthy
+    networks: [data, control]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
 
   detector:
     build: ../ai

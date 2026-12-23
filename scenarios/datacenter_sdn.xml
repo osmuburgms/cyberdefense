@@ -75,6 +75,16 @@
     <exec seq="on_boot" type="verbatim">echo "root:root" | chpasswd</exec>
   </vm>
 
+  <!-- Puerta de enlace: un puerto de acceso por VLAN y salida NAT por virbr0. -->
+  <vm name="gateway" type="lxc" arch="x86_64">
+    <filesystem type="cow">/usr/share/vnx/filesystems/rootfs_lxc_ubuntu64</filesystem>
+    <if id="1" net="SDN_Net"><vlan><tag id="10"/></vlan><ipv4>192.168.1.1/24</ipv4></if>
+    <if id="2" net="SDN_Net"><vlan><tag id="20"/></vlan><ipv4>192.168.20.1/24</ipv4></if>
+    <if id="3" net="SDN_Net"><vlan><tag id="30"/></vlan><ipv4>192.168.30.1/24</ipv4></if>
+    <if id="4" net="virbr0"><ipv4>dhcp</ipv4></if>
+    <exec seq="on_boot" type="verbatim">echo "root:root" | chpasswd</exec>
+  </vm>
+
   <!-- El atacante tiene un puerto de acceso por VLAN y una NIC externa. -->
   <vm name="attacker" type="lxc" arch="x86_64">
     <filesystem type="cow">/usr/share/vnx/filesystems/rootfs_lxc_ubuntu64</filesystem>

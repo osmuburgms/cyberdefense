@@ -39,6 +39,7 @@ import termios
 import uuid
 from datetime import datetime, timezone, timedelta
 
+from firewall_api import create_firewall_router
 from host_config import HOST_SEGMENTS, segment_for_ip, validate_host_data
 from settings import BACKEND_DIR, MONGO_URL, env_or_file
 
@@ -281,6 +282,9 @@ async def require_admin(user: dict = Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Solo el administrador puede hacer esto")
     return user
+
+
+app.include_router(create_firewall_router(db, get_current_user, require_admin))
 
 
 async def engine_or_user(request: Request):

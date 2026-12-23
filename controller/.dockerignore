@@ -1,5 +1,6 @@
 *
 !requirements.txt
 !ryu_ips_controller.py
+!firewall_rules.py
 !patch/
 !patch/wsgi.py

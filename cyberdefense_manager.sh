@@ -16,7 +16,7 @@ usage() {
     cat <<'TEXT'
 Uso: ./cyberdefense_manager.sh {init-config|build|config|start|start-core|start-sensor|stop|stop-sdn|status}
      ./cyberdefense_manager.sh {create-users|setup-audit [clave.json]|clean-switch|restart-backend|restart-ia}
-     ./cyberdefense_manager.sh {logs-backend|logs-ryu|logs-ia}
+     ./cyberdefense_manager.sh {logs-backend|logs-ryu|logs-ia|logs-firewall}
 TEXT
 }
 
@@ -344,7 +344,7 @@ case "${1:-}" in
         init_config
         exit
         ;;
-    build|config|start|start-core|start-sensor|stop|stop-sdn|status|create-users|setup-audit|clean-switch|restart-ia|restart-backend|logs-ia|logs-backend|logs-ryu)
+    build|config|start|start-core|start-sensor|stop|stop-sdn|status|create-users|setup-audit|clean-switch|restart-ia|restart-backend|logs-ia|logs-backend|logs-ryu|logs-firewall)
         initialize_state
         ;;
     -h|--help)
@@ -415,5 +415,8 @@ case "$1" in
         ;;
     logs-ryu)
         compose logs -f ryu
+        ;;
+    logs-firewall)
+        compose logs -f firewall
         ;;
 esac

@@ -60,3 +60,25 @@ El gestor también configura SSH y HTTP en los cinco servidores y las cuatro
 PCs de laboratorio. En los objetivos, `eth1` es la interfaz SDN y debe quedar
 activa; `eth2` es la interfaz DHCP temporal de `virbr0` y se apaga al terminar.
 Attacker conserva `eth4` para tener salida a Internet.
+
+Puerta de enlace del laboratorio (gateway)
+------------------------------------------
+
+El nodo `gateway` ocupa la dirección .1 de cada VLAN y da salida a Internet
+por `virbr0`. Así la navegación de los equipos cruza el switch SDN. Las VLAN
+siguen aisladas entre sí.
+
+Con el escenario iniciado, desde la raíz del proyecto y en este orden:
+
+    sudo lxc-attach -n gateway -- bash -c "$(cat scripts/configure_gateway.sh)"
+    sudo lxc-attach -n lab1pc1 -- bash -c "$(cat scripts/configure_target.sh)"
+
+Repite el segundo comando en cada equipo. Las rutas no sobreviven al reinicio
+de un contenedor: vuelve a ejecutar los scripts en ese caso. Si el escenario ya
+estaba en marcha antes de añadir el nodo, créalo una vez:
+
+    sudo vnx -f docker/.runtime/datacenter_sdn.xml --create --no-console -M gateway
+
+Comprobación desde un equipo:
+
+    ip route get 1.1.1.1      # debe salir por eth1
