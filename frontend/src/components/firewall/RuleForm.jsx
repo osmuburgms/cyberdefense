@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Chip, Dialog, FormField, INPUT, PRIMARY, SECONDARY } from './ui.jsx';
+import { Alert, Chip, Dialog, FormField, INPUT, PRIMARY, SECONDARY } from './ui.jsx';
 import { DAYS, addressLabel, shortAddress } from './labels.js';
 
 function toLocalInput(iso) {
@@ -184,7 +184,7 @@ export default function RuleForm({ kind, rule, context, onSave, onClose }) {
     <Dialog title={`${rule ? 'Editar' : 'Nueva'} regla de ${isSite ? 'sitios' : 'red'}`} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-col">
         <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
-          {error && <p role="alert" className="rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-400">{error}</p>}
+          {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Nombre">
               <input className={INPUT} value={form.name} maxLength={80} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Laboratorio 1 sin redes sociales" />

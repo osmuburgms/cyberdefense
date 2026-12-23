@@ -75,7 +75,7 @@ class PolicyTests(unittest.TestCase):
             stored(SiteRuleModel, "r2", domains=["a.com"], enabled=False),
             stored(SiteRuleModel, "r3", domains=["b.com"], expires_at=NOW - timedelta(seconds=1)),
             stored(SiteRuleModel, "r4", domains=["c.com"], schedule=off_hours),
-        ], {}, NOW)
+        ], {}, set(), NOW)
         self.assertEqual(len(policy["rules"]), 1)
         self.assertEqual(policy["rules"][0]["sources"], ["192.168.20.0/24"])
         domains = policy["rules"][0]["domains"]
@@ -87,13 +87,23 @@ class PolicyTests(unittest.TestCase):
         groups = {"g1": {"members": ["192.168.1.10/32", "192.168.20.11/32"]}, "g2": {"members": []}}
         rule = stored(RuleModel, source_group="g1", destination="1.1.1.1")
         self.assertEqual(
-            [item["source"] for item in network_policy([rule], groups, NOW)["rules"]], groups["g1"]["members"]
+            [item["source"] for item in network_policy([rule], groups, set(), NOW)["rules"]], groups["g1"]["members"]
         )
         for missing in ("g2", "borrado"):
             rule = stored(RuleModel, source_group=missing, destination="1.1.1.1")
-            self.assertEqual(network_policy([rule], groups, NOW)["rules"], [])
+            self.assertEqual(network_policy([rule], groups, set(), NOW)["rules"], [])
             rule = stored(SiteRuleModel, source_group=missing, domains=["a.com"])
-            self.assertEqual(site_policy([rule], groups, NOW)["rules"][0]["sources"], [])
+            self.assertEqual(site_policy([rule], groups, set(), NOW)["rules"][0]["sources"], [])
+
+    def test_protections(self):
+        self.assertEqual(site_policy([], {}, set(), NOW)["lists"], [])
+        active = site_policy([], {}, {"threats"}, NOW)
+        self.assertEqual([item["id"] for item in active["lists"]], ["threats"])
+        self.assertNotEqual(active["version"], site_policy([], {}, set(), NOW)["version"])
+        self.assertEqual(network_policy([], {}, {"threats"}, NOW)["rules"], [])
+        blocked = {(rule["protocol"], *rule["ports"]) for rule in network_policy([], {}, {"vpn"}, NOW)["rules"]}
+        self.assertIn(("gre",), blocked)
+        self.assertTrue(any(51820 in rule for rule in blocked))
 
     def test_state_requires_the_current_version(self):
         rule = stored(SiteRuleModel, domains=["a.com"])
@@ -105,6 +115,28 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(rule_state(rule, service, policy, NOW), "applied")
         self.assertEqual(rule_state({**rule, "enabled": False}, service, policy, NOW), "disabled")
         self.assertEqual(rule_phase({**rule, "schedule": {"days": [0], "start": "08:00", "end": "09:00"}}, NOW), "scheduled")
+
+    def test_a_change_only_leaves_its_own_rule_pending(self):
+        rule = stored(SiteRuleModel, domains=["x.com"])
+        policy = {"version": "v2"}
+        applied_at = NOW - timedelta(seconds=3)
+        service = {"checked_at": NOW, "version": "v1", "applied_at": applied_at}
+        before, after = applied_at - timedelta(hours=1), applied_at + timedelta(seconds=1)
+
+        def state(changed_at, rule=rule, **values):
+            return rule_state(rule, {**service, **values}, policy, NOW, changed_at)
+
+        self.assertEqual(state(after), "pending")
+        self.assertEqual(state(before), "applied")
+        self.assertEqual(state(before, {**rule, "enabled": False}), "disabled")
+        # MongoDB devuelve las fechas sin zona horaria.
+        self.assertEqual(state(before.replace(tzinfo=None), applied_at=applied_at.replace(tzinfo=None)), "applied")
+        # Una falla o un reinicio del servicio sí afecta a todas.
+        self.assertEqual(state(before, error="sin switch"), "pending")
+        self.assertEqual(state(before, version=""), "pending")
+        # Empieza su horario y el servicio todavía no lo confirma.
+        starting = {**rule, "schedule": {"days": [2], "start": "10:00", "end": "11:00"}}
+        self.assertEqual(state(before, starting), "pending")
 
 
 if __name__ == "__main__":

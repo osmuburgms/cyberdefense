@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Card, Chip, FormField, INPUT } from './ui.jsx';
+import { Alert, Card, Chip, FormField, INPUT } from './ui.jsx';
 import { addressLabel } from './labels.js';
 
 const PRESETS = [['Hoy', 1], ['7 días', 7], ['30 días', 30], ['90 días', 90]];
@@ -138,7 +138,7 @@ export default function Stats({ api, context }) {
         </FormField>
       </div>
 
-      {error && <p role="alert" className="rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-400">{error}</p>}
+      {error && <Alert>{error}</Alert>}
       {!stats && !error && <p className="text-sm text-gray-500">Cargando estadísticas…</p>}
       {stats && (
         <div className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>

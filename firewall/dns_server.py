@@ -27,6 +27,7 @@ import dns.rdatatype
 import dns.rrset
 
 from backend_client import call
+from blocklists import Blocklists
 
 
 POLL_SECONDS = 3
@@ -54,9 +55,10 @@ class Policy:
             )
             for rule in document["rules"]
         ]
+        self.lists = document["lists"]
 
-    def blocked(self, client: IPv4Address, name: str) -> str | None:
-        """Sitio o servicio que bloquea el nombre; None si está permitido."""
+    def blocked(self, client: IPv4Address, name: str, lists: dict) -> tuple[str, str | None] | None:
+        """Sitio bloqueado y lista que lo contiene; None si está permitido."""
         labels = name.split(".")
         # youtube.com abarca también www.youtube.com.
         suffixes = [".".join(labels[index:]) for index in range(len(labels))]
@@ -69,8 +71,15 @@ class Policy:
                 continue
             if action == "allow":
                 return None
-            found = found or target
-        return found
+            found = found or (target, None)
+        if found:
+            return found
+        # Desde el dominio más específico; nunca una terminación como "com".
+        for suffix in suffixes[:-1]:
+            for item in self.lists:
+                if suffix in lists.get(item["id"], ()):
+                    return suffix, item["id"]
+        return None
 
 
 class ClientMap:
@@ -99,7 +108,7 @@ class Attempts:
         self.clock = clock
         self.pending = {}
 
-    def add(self, client: IPv4Address, target: str, domain: str) -> None:
+    def add(self, client: IPv4Address, target: str, domain: str, protection: str | None = None) -> None:
         now = self.clock()
         key = (str(client), target, int(now // WINDOW_SECONDS))
         event = self.pending.get(key)
@@ -108,7 +117,8 @@ class Attempts:
             event["last_at"] = now
         elif len(self.pending) < MAX_PENDING_EVENTS:
             self.pending[key] = {
-                "client": key[0], "target": target, "window": key[2], "domain": domain,
+                "client": key[0], "target": target, "window": key[2],
+                "protection": protection, "domain": domain,
                 "queries": 1, "first_at": now, "last_at": now,
             }
 
@@ -125,10 +135,11 @@ class Attempts:
 
 
 class Resolver:
-    def __init__(self, upstreams: list[str], client_map: ClientMap, attempts: Attempts, forward=None):
+    def __init__(self, upstreams: list[str], client_map: ClientMap, attempts: Attempts, blocklists: Blocklists, forward=None):
         self.upstreams = upstreams
         self.client_map = client_map
         self.attempts = attempts
+        self.blocklists = blocklists
         self.policy = None
         self.forward = forward or self._forward
         self.slots = asyncio.Semaphore(MAX_QUERIES)
@@ -151,11 +162,12 @@ class Resolver:
             return None
         name = query.question[0].name.to_text(omit_final_dot=True).lower()
         client = self.client_map(address)
-        target = self.policy.blocked(client, name)
-        if target:
-            self.attempts.add(client, target, name)
+        blocked = self.policy.blocked(client, name, self.blocklists.domains)
+        if blocked:
+            target, protection = blocked
+            self.attempts.add(client, target, name, protection)
         # Firefox desactiva su DNS cifrado al no encontrar este nombre.
-        if target or name == "use-application-dns.net":
+        if blocked or name == "use-application-dns.net":
             return self._denied(query).to_wire()
 
         async with self.slots:
@@ -252,12 +264,15 @@ class Backend:
     def report(self, events: list[dict]) -> None:
         call("POST", f"{self.url}/dns/attempts", self.api_key, {"attempts": events})
 
+    def report_lists(self, status: dict) -> None:
+        call("POST", f"{self.url}/dns/lists", self.api_key, {"lists": status})
+
 
 async def sync(resolver: Resolver, backend: Backend) -> None:
     """Un ciclo: envía los intentos y actualiza la política si cambió."""
     version = resolver.policy.version if resolver.policy else ""
     document = await asyncio.to_thread(backend.policy, version)
-    if document["rules"] is not None:
+    if document["version"] != version:
         resolver.policy = Policy(document)
         log.info("Política actualizada: %d reglas", len(resolver.policy.rules))
         # Confirma sin esperar al siguiente ciclo la versión que ya se aplica.
@@ -269,6 +284,24 @@ async def sync(resolver: Resolver, backend: Backend) -> None:
         except (URLError, OSError, ValueError):
             resolver.attempts.restore(events)
             raise
+
+
+async def keep_lists(resolver: Resolver, backend: Backend) -> None:
+    """Mantiene las listas aparte: descargar no debe retrasar la política."""
+    blocklists, reported = resolver.blocklists, None
+    while True:
+        try:
+            if resolver.policy:
+                await asyncio.to_thread(blocklists.update, resolver.policy.lists)
+                if blocklists.status != reported:
+                    status = blocklists.status
+                    await asyncio.to_thread(backend.report_lists, status)
+                    reported = status
+        except (URLError, OSError, ValueError):
+            pass  # Sin backend: se reintenta en el próximo ciclo.
+        except Exception:
+            log.exception("Listas sin actualizar")
+        await asyncio.sleep(POLL_SECONDS)
 
 
 def bind(kind: int, host: str, port: int) -> socket.socket:
@@ -288,13 +321,15 @@ async def main() -> None:
     port = int(os.environ.get("IPS_DNS_PORT", "53"))
     upstreams = [value.strip() for value in os.environ.get("IPS_DNS_UPSTREAMS", "1.1.1.1,8.8.8.8").split(",") if value.strip()]
     backend = Backend(os.environ["IPS_FIREWALL_API_URL"], os.environ["IPS_API_KEY"])
-    resolver = Resolver(upstreams, ClientMap(os.environ.get("IPS_DNS_CLIENT_MAP", "")), Attempts())
+    blocklists = Blocklists(Path(os.environ.get("IPS_LISTS_DIR", "/var/lib/cyberdefense-lists")))
+    resolver = Resolver(upstreams, ClientMap(os.environ.get("IPS_DNS_CLIENT_MAP", "")), Attempts(), blocklists)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for name in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(name, stop.set)
 
+    lists_task = asyncio.create_task(keep_lists(resolver, backend))
     server = None
     backend_ok = True
     while not stop.is_set():
@@ -320,6 +355,7 @@ async def main() -> None:
             await asyncio.wait_for(stop.wait(), POLL_SECONDS)
         except TimeoutError:
             pass
+    lists_task.cancel()
 
 
 if __name__ == "__main__":

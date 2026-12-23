@@ -22,6 +22,28 @@ SERVICE_CATEGORY = {
     name: category["label"] for category in CATALOG.values() for name in category["services"]
 }
 DOMAIN_LABEL_RE = re.compile(r"^(?!-)[a-z0-9_-]{1,63}(?<!-)$")
+HAGEZI = (
+    "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/{}-onlydomains.txt",
+    "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/{}-onlydomains.txt",
+)
+# Protecciones que se activan completas; cada una usa una lista pública.
+PROTECTIONS = {
+    "threats": {
+        "label": "Malware y phishing",
+        "urls": [url.format("tif.medium") for url in HAGEZI],
+    },
+    "vpn": {
+        "label": "VPN y proxys",
+        "urls": [url.format("doh-vpn-proxy-bypass") for url in HAGEZI],
+    },
+}
+# Puertos y protocolos habituales de OpenVPN, WireGuard, IPsec, L2TP y PPTP.
+VPN_TRAFFIC = (
+    ("udp", [500, 1194, 1701, 4500, 51820]),
+    ("tcp", [1194, 1723]),
+    ("gre", []),
+    ("esp", []),
+)
 NETWORK_FIELDS = ("action", "destination", "protocol", "ports")
 
 
@@ -87,12 +109,12 @@ def rule_sources(rule: dict, groups: dict[str, dict]) -> list[str] | None:
     return [rule["source"]] if rule.get("source") else None
 
 
-def _versioned(rules: list[dict]) -> dict:
-    digest = hashlib.sha256(json.dumps(rules, sort_keys=True).encode("utf-8")).hexdigest()
-    return {"version": digest[:16], "rules": rules}
+def _versioned(**policy) -> dict:
+    digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode("utf-8")).hexdigest()
+    return {"version": digest[:16], **policy}
 
 
-def site_policy(rules: list[dict], groups: dict[str, dict], now: datetime) -> dict:
+def site_policy(rules: list[dict], groups: dict[str, dict], protections: set[str], now: datetime) -> dict:
     """Política del DNS: cada dominio con el nombre que se registrará."""
     compiled = []
     for rule in rules:
@@ -109,10 +131,11 @@ def site_policy(rules: list[dict], groups: dict[str, dict], now: datetime) -> di
         compiled.append({
             "action": rule["action"], "sources": rule_sources(rule, groups), "domains": domains,
         })
-    return _versioned(compiled)
+    lists = [{"id": name, "urls": item["urls"]} for name, item in PROTECTIONS.items() if name in protections]
+    return _versioned(rules=compiled, lists=lists)
 
 
-def network_policy(rules: list[dict], groups: dict[str, dict], now: datetime) -> dict:
+def network_policy(rules: list[dict], groups: dict[str, dict], protections: set[str], now: datetime) -> dict:
     """Política del switch: una entrada por cada dirección de origen."""
     compiled = []
     for rule in rules:
@@ -121,4 +144,9 @@ def network_policy(rules: list[dict], groups: dict[str, dict], now: datetime) ->
         sources = rule_sources(rule, groups)
         for source in [None] if sources is None else sources:
             compiled.append({"source": source, **{field: rule[field] for field in NETWORK_FIELDS}})
-    return _versioned(compiled)
+    if "vpn" in protections:
+        compiled += [
+            {"action": "block", "source": None, "destination": None, "protocol": protocol, "ports": ports}
+            for protocol, ports in VPN_TRAFFIC
+        ]
+    return _versioned(rules=compiled)

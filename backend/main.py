@@ -284,7 +284,11 @@ async def require_admin(user: dict = Depends(get_current_user)):
     return user
 
 
-app.include_router(create_firewall_router(db, get_current_user, require_admin, ENGINE_API_KEY))
+app.include_router(create_firewall_router(
+    db, get_current_user, require_admin, ENGINE_API_KEY,
+    seal=(lambda texto, guardar: sellar_en_solana(texto, guardar)) if SOLANA_ENABLED else None,
+    read_seal=(lambda firma: get_blockchain_tx(firma, {})) if SOLANA_ENABLED else None,
+))
 
 
 async def engine_or_user(request: Request):
@@ -1030,13 +1034,19 @@ async def _confirmar_firma(signature, intentos: int = 40, espera: float = 0.75) 
     return False
 
 async def registrar_en_solana(alert_data: dict):
-    """Guarda un registro inmutable enriquecido del ataque en la blockchain de Solana.
+    """Guarda un registro inmutable enriquecido del ataque en la blockchain de Solana."""
+    print(f"🔗 [BLOCKCHAIN] Registrando ataque {alert_data.get('attack_type')} en Solana...")
+    log_msg = f"AUDIT_IPS | Tipo: {alert_data['attack_type']} | Atacante: {alert_data['attacker_ip']} | Victima: {alert_data['victim_ip']}:{alert_data['victim_port']} | Confianza: {alert_data['confidence']:.1f}% | Accion: {alert_data['action_taken']} | Fecha: {alert_data['timestamp']}"
+    await sellar_en_solana(
+        log_msg, lambda cambios: alerts_collection.update_one({"_id": alert_data["_id"]}, cambios)
+    )
+
+async def sellar_en_solana(log_msg: str, guardar):
+    """Publica un texto en Solana y anota el resultado con `guardar(cambios)`.
     La firma se guarda EN CUANTO el validador la acepta; la confirmación se anota
     después. Así nunca se pierde una firma válida aunque la confirmación tarde."""
     signature = None
-    print(f"🔗 [BLOCKCHAIN] Registrando ataque {alert_data.get('attack_type')} en Solana...")
     try:
-        log_msg = f"AUDIT_IPS | Tipo: {alert_data['attack_type']} | Atacante: {alert_data['attacker_ip']} | Victima: {alert_data['victim_ip']}:{alert_data['victim_port']} | Confianza: {alert_data['confidence']:.1f}% | Accion: {alert_data['action_taken']} | Fecha: {alert_data['timestamp']}"
         memo_ix = Instruction(program_id=MEMO_PROGRAM_ID, accounts=[], data=log_msg.encode('utf-8'))
 
         # El validador puede tardar en aceptar conexiones (o reiniciarse). En lugar
@@ -1086,8 +1096,7 @@ async def registrar_en_solana(alert_data: dict):
             raise ultimo_error if ultimo_error else RuntimeError("No se pudo enviar la transacción")
 
         # 1) Guardamos la firma inmediatamente con estado "pending"
-        await alerts_collection.update_one(
-            {"_id": alert_data["_id"]},
+        await guardar(
             {
                 "$set": {"blockchain_signature": str(signature), "blockchain_status": "pending"},
                 "$unset": {"blockchain_error": ""},
@@ -1098,8 +1107,7 @@ async def registrar_en_solana(alert_data: dict):
         # 2) Confirmamos en segundo plano y actualizamos el estado
         confirmada = await _confirmar_firma(signature)
         nuevo_estado = "confirmed" if confirmada else "unconfirmed"
-        await alerts_collection.update_one(
-            {"_id": alert_data["_id"]},
+        await guardar(
             {"$set": {
                 "blockchain_status": nuevo_estado,
                 "blockchain_confirmed_at": datetime.now(timezone.utc).isoformat() if confirmada else None,
@@ -1117,11 +1125,8 @@ async def registrar_en_solana(alert_data: dict):
             detalle = "No hay conexión con el validador de Solana. Comprueba SOLANA_URL y el estado del validador."
         print(f"❌ [BLOCKCHAIN] Error al registrar en Solana: {detalle}")
         traceback.print_exc()
-        if signature is None and alert_data.get("_id") is not None:
-            await alerts_collection.update_one(
-                {"_id": alert_data["_id"]},
-                {"$set": {"blockchain_status": "error", "blockchain_error": detalle}},
-            )
+        if signature is None:
+            await guardar({"$set": {"blockchain_status": "error", "blockchain_error": detalle}})
 
 @app.post("/api/alerts")
 async def receive_alert(alert: AlertModel, background_tasks: BackgroundTasks, _auth=Depends(engine_or_user)):

@@ -10,12 +10,14 @@ from ipaddress import IPv4Address
 from typing import Annotated, Literal
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
-from pymongo import UpdateOne
+from pymongo import ReturnDocument, UpdateOne
 
+from firewall_history import History
 from firewall_policy import (
     CATALOG,
+    PROTECTIONS,
     SERVICE_CATEGORY,
     SERVICES,
     TIMEZONE,
@@ -147,6 +149,8 @@ class RuleEnabledModel(BaseModel):
 class AttemptModel(BaseModel):
     client: IPv4Address
     target: str = Field(min_length=1, max_length=253)
+    # Lista de protección que lo bloqueó; None si fue una regla.
+    protection: str | None = Field(default=None, max_length=32)
     window: int = Field(ge=0)
     domain: str = Field(min_length=1, max_length=255)
     queries: int = Field(ge=1)
@@ -158,6 +162,16 @@ class AttemptsModel(BaseModel):
     attempts: list[AttemptModel] = Field(max_length=500)
 
 
+class ListStatusModel(BaseModel):
+    domains: int = Field(ge=0)
+    updated_at: float | None = Field(default=None, ge=0)
+    error: str | None = None
+
+
+class ListsModel(BaseModel):
+    lists: dict[str, ListStatusModel] = Field(max_length=20)
+
+
 class EngineReportModel(BaseModel):
     version: str = Field(max_length=64)
     error: str | None = Field(default=None, max_length=500)
@@ -167,12 +181,31 @@ def is_online(service: dict | None, now: datetime) -> bool:
     return bool(service) and now - as_utc(service["checked_at"]) <= SERVICE_TIMEOUT
 
 
-def rule_state(rule: dict, service: dict | None, policy: dict, now: datetime) -> str:
-    """Estado confirmado por el servicio que aplica la regla."""
+def service_state(service: dict | None, policy: dict, now: datetime) -> str:
+    """Si el servicio que aplica la política confirmó la versión vigente."""
     if not is_online(service, now):
         return "unknown"
     if service.get("error") or service.get("version") != policy["version"]:
         return "pending"
+    return "applied"
+
+
+def in_force(rule: dict, service: dict, changed_at: datetime | None, now: datetime) -> bool:
+    """Si la regla sigue igual que en la última política que confirmó el servicio."""
+    applied_at = as_utc(service.get("applied_at"))
+    # Sin versión, el servicio acaba de iniciar y todavía no aplica ninguna.
+    if service.get("error") or not service.get("version") or not applied_at or not changed_at:
+        return False
+    return as_utc(changed_at) < applied_at and rule_phase(rule, applied_at) == rule_phase(rule, now)
+
+
+def rule_state(
+    rule: dict, service: dict | None, policy: dict, now: datetime, changed_at: datetime | None = None,
+) -> str:
+    """Un cambio en una regla no deja pendientes a las demás."""
+    state = service_state(service, policy, now)
+    if state == "unknown" or (state == "pending" and not in_force(rule, service, changed_at, now)):
+        return state
     phase = rule_phase(rule, now)
     return "applied" if phase == "active" else phase
 
@@ -185,15 +218,25 @@ def _public(document: dict, **extra) -> dict:
     return {"id": str(document["_id"]), **body, **extra}
 
 
+def _audited(document: dict) -> dict:
+    """Contenido de una regla o grupo para el historial."""
+    ignored = {"created_by", "created_at", "updated_at", "version"}
+    return {key: value for key, value in _public(document).items() if key not in ignored}
+
+
 def _object_id(value: str) -> ObjectId:
     if not ObjectId.is_valid(value):
         raise HTTPException(status_code=404, detail="No encontrado")
     return ObjectId(value)
 
 
-def create_firewall_router(db, get_current_user, require_admin, engine_key: str) -> APIRouter:
+def create_firewall_router(
+    db, get_current_user, require_admin, engine_key: str, seal=None, read_seal=None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/firewall", tags=["firewall"])
     groups, status, attempts = db.firewall_groups, db.firewall_status, db.firewall_attempts
+    settings = db.firewall_settings
+    history = History(db.firewall_history, seal, read_seal)
     attempts_ready = False
 
     async def require_engine(x_api_key: str = Header(default="")):
@@ -203,16 +246,35 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
     async def load_policy(collection, compile_policy, now: datetime) -> dict:
         known = {str(group["_id"]): group async for group in groups.find({})}
         rules = [rule async for rule in collection.find({}).sort("_id", 1)]
-        return compile_policy(rules, known, now)
+        return compile_policy(rules, known, await active_protections(), now)
 
-    async def update(collection, document_id: str, values: dict, **extra) -> dict:
+    async def active_protections() -> set[str]:
+        stored = await settings.find_one({"_id": "protections"}) or {}
+        return {name for name in PROTECTIONS if stored.get(name)}
+
+    async def update(collection, document_id: str, values: dict, **extra) -> tuple[dict, dict]:
+        """Devuelve el documento antes y después del cambio."""
         key = {"_id": _object_id(document_id)}
         values["updated_at"] = datetime.now(timezone.utc)
-        result = await collection.update_one(key, {"$set": values, **extra})
-        document = await collection.find_one(key) if result.matched_count else None
+        before = await collection.find_one_and_update(
+            key, {"$set": values, **extra}, return_document=ReturnDocument.BEFORE
+        )
+        after = await collection.find_one(key) if before else None
+        if not after:
+            raise HTTPException(status_code=404, detail="No encontrado")
+        return before, after
+
+    async def delete(collection, document_id: str) -> dict:
+        document = await collection.find_one_and_delete({"_id": _object_id(document_id)})
         if not document:
             raise HTTPException(status_code=404, detail="No encontrado")
         return document
+
+    async def log_change(tasks, admin: dict, action: str, kind: str, before=None, after=None) -> None:
+        await history.record(
+            tasks, admin["username"], action, kind,
+            _audited(before) if before else None, _audited(after) if after else None,
+        )
 
     async def insert(collection, values: dict, admin: dict) -> dict:
         if await collection.count_documents({}) >= MAX_RULES:
@@ -222,14 +284,21 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
         document["_id"] = (await collection.insert_one(document)).inserted_id
         return document
 
-    def add_rule_routes(path: str, collection, model, service_id: str, compile_policy) -> None:
+    def add_rule_routes(path: str, kind: str, collection, model, service_id: str, compile_policy) -> None:
         """Las reglas de red y de sitios comparten el mismo ciclo de vida."""
 
         async def present(rules: list[dict]) -> list[dict]:
             now = datetime.now(timezone.utc)
             service = await status.find_one({"_id": service_id})
             policy = await load_policy(collection, compile_policy, now)
-            return [_public(rule, state=rule_state(rule, service, policy, now)) for rule in rules]
+            group_changes = {str(group["_id"]): as_utc(group["updated_at"]) async for group in groups.find({})}
+
+            def changed_at(rule: dict) -> datetime:
+                # Editar un grupo también cambia las reglas que lo usan.
+                updated_at = as_utc(rule["updated_at"])
+                return max(updated_at, group_changes.get(rule.get("source_group"), updated_at))
+
+            return [_public(rule, state=rule_state(rule, service, policy, now, changed_at(rule))) for rule in rules]
 
         async def check_group(body) -> None:
             group_id = body.source_group
@@ -250,29 +319,34 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
             }
 
         @router.post(path, status_code=201)
-        async def create_rule(body: model, admin: dict = Depends(require_admin)):
+        async def create_rule(tasks: BackgroundTasks, body: model, admin: dict = Depends(require_admin)):
             await check_group(body)
-            return (await present([await insert(collection, {**body.model_dump(), "version": 1}, admin)]))[0]
+            rule = await insert(collection, {**body.model_dump(), "version": 1}, admin)
+            await log_change(tasks, admin, "create", kind, after=rule)
+            return (await present([rule]))[0]
 
         @router.put(path + "/{rule_id}")
-        async def replace_rule(rule_id: str, body: model, _admin: dict = Depends(require_admin)):
+        async def replace_rule(tasks: BackgroundTasks, rule_id: str, body: model, admin: dict = Depends(require_admin)):
             await check_group(body)
-            rule = await update(collection, rule_id, body.model_dump(), **{"$inc": {"version": 1}})
+            before, rule = await update(collection, rule_id, body.model_dump(), **{"$inc": {"version": 1}})
+            await log_change(tasks, admin, "update", kind, before, rule)
             return (await present([rule]))[0]
 
         @router.patch(path + "/{rule_id}")
-        async def toggle_rule(rule_id: str, body: RuleEnabledModel, _admin: dict = Depends(require_admin)):
-            rule = await update(collection, rule_id, {"enabled": body.enabled}, **{"$inc": {"version": 1}})
+        async def toggle_rule(
+            tasks: BackgroundTasks, rule_id: str, body: RuleEnabledModel, admin: dict = Depends(require_admin),
+        ):
+            before, rule = await update(collection, rule_id, {"enabled": body.enabled}, **{"$inc": {"version": 1}})
+            await log_change(tasks, admin, "enable" if body.enabled else "disable", kind, before, rule)
             return (await present([rule]))[0]
 
         @router.delete(path + "/{rule_id}")
-        async def delete_rule(rule_id: str, _admin: dict = Depends(require_admin)):
-            if not (await collection.delete_one({"_id": _object_id(rule_id)})).deleted_count:
-                raise HTTPException(status_code=404, detail="No encontrado")
+        async def delete_rule(tasks: BackgroundTasks, rule_id: str, admin: dict = Depends(require_admin)):
+            await log_change(tasks, admin, "delete", kind, before=await delete(collection, rule_id))
             return {"status": "ok"}
 
-    add_rule_routes("/rules", db.firewall_rules, RuleModel, "engine", network_policy)
-    add_rule_routes("/sites", db.firewall_sites, SiteRuleModel, "dns", site_policy)
+    add_rule_routes("/rules", "rule", db.firewall_rules, RuleModel, "engine", network_policy)
+    add_rule_routes("/sites", "site", db.firewall_sites, SiteRuleModel, "dns", site_policy)
 
     @router.get("/catalog")
     async def get_catalog(_user: dict = Depends(get_current_user)):
@@ -290,25 +364,87 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
         return [_public(group) async for group in groups.find({}).sort("name", 1)]
 
     @router.post("/groups", status_code=201)
-    async def create_group(body: GroupModel, admin: dict = Depends(require_admin)):
+    async def create_group(tasks: BackgroundTasks, body: GroupModel, admin: dict = Depends(require_admin)):
         await check_group_name(body)
-        return _public(await insert(groups, body.model_dump(), admin))
+        group = await insert(groups, body.model_dump(), admin)
+        await log_change(tasks, admin, "create", "group", after=group)
+        return _public(group)
 
     @router.put("/groups/{group_id}")
-    async def replace_group(group_id: str, body: GroupModel, _admin: dict = Depends(require_admin)):
+    async def replace_group(
+        tasks: BackgroundTasks, group_id: str, body: GroupModel, admin: dict = Depends(require_admin),
+    ):
         await check_group_name(body, group_id)
-        return _public(await update(groups, group_id, body.model_dump()))
+        before, group = await update(groups, group_id, body.model_dump())
+        await log_change(tasks, admin, "update", "group", before, group)
+        return _public(group)
 
     @router.delete("/groups/{group_id}")
-    async def delete_group(group_id: str, _admin: dict = Depends(require_admin)):
-        key = _object_id(group_id)
+    async def delete_group(tasks: BackgroundTasks, group_id: str, admin: dict = Depends(require_admin)):
         for collection in (db.firewall_rules, db.firewall_sites):
             rule = await collection.find_one({"source_group": group_id})
             if rule:
                 raise HTTPException(status_code=409, detail=f"Lo usa la regla «{rule['name']}»")
-        if not (await groups.delete_one({"_id": key})).deleted_count:
-            raise HTTPException(status_code=404, detail="No encontrado")
+        await log_change(tasks, admin, "delete", "group", before=await delete(groups, group_id))
         return {"status": "ok"}
+
+    # --- Protecciones: listas públicas y bloqueo de VPN ---
+
+    @router.get("/protections")
+    async def list_protections(_user: dict = Depends(get_current_user)):
+        now = datetime.now(timezone.utc)
+        enabled = await active_protections()
+        dns, engine = await status.find_one({"_id": "dns"}), await status.find_one({"_id": "engine"})
+        dns_state = service_state(dns, await load_policy(db.firewall_sites, site_policy, now), now)
+        engine_state = service_state(engine, await load_policy(db.firewall_rules, network_policy, now), now)
+        result = []
+        for name, protection in PROTECTIONS.items():
+            info = ((dns or {}).get("lists") or {}).get(name) if name in enabled else None
+            states = [dns_state, *([engine_state] if name == "vpn" else [])]
+            if name not in enabled:
+                state = "disabled"
+            elif "unknown" in states:
+                state = "unknown"
+            elif "pending" in states or not (info and info["domains"]):
+                state = "pending"
+            else:
+                state = "applied"
+            result.append({
+                "id": name, "label": protection["label"], "enabled": name in enabled, "state": state, "list": info,
+            })
+        return result
+
+    @router.patch("/protections/{name}")
+    async def toggle_protection(
+        tasks: BackgroundTasks, name: str, body: RuleEnabledModel, admin: dict = Depends(require_admin),
+    ):
+        if name not in PROTECTIONS:
+            raise HTTPException(status_code=404, detail="No encontrado")
+        await settings.update_one({"_id": "protections"}, {"$set": {name: body.enabled}}, upsert=True)
+        label = PROTECTIONS[name]["label"]
+        await history.record(
+            tasks, admin["username"], "enable" if body.enabled else "disable", "protection",
+            None, {"name": label, "enabled": body.enabled},
+        )
+        return {"status": "ok"}
+
+    # --- Historial de cambios ---
+
+    @router.get("/history")
+    async def list_history(
+        before: int | None = Query(None, ge=1),
+        limit: int = Query(50, ge=1, le=200),
+        _admin: dict = Depends(require_admin),
+    ):
+        query = {"_id": {"$lt": before}} if before else {}
+        return [
+            {**entry, "id": entry.pop("_id")}
+            async for entry in history.collection.find(query).sort("_id", -1).limit(limit)
+        ]
+
+    @router.get("/history/verify")
+    async def verify_history(_admin: dict = Depends(require_admin)):
+        return await history.verify()
 
     # --- Intentos bloqueados: muestran la navegación de personas concretas,
     #     así que solo los consulta el administrador. ---
@@ -355,6 +491,8 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
             {"$match": query},
             {"$facet": {
                 "targets": count_by("$target"),
+                "sites": [{"$match": {"protection": None}}, *count_by("$target")],
+                "protections": [{"$match": {"protection": {"$ne": None}}}, *count_by("$protection")],
                 "clients": count_by("$client"),
                 "days": count_by({"$dateToString": {"format": "%Y-%m-%d", **local}}),
                 "hours": count_by({"$hour": local}),
@@ -364,9 +502,11 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
         counts = {key: {item["_id"]: item["attempts"] for item in items} for key, items in found.items()}
 
         categories = {}
-        for target, amount in counts["targets"].items():
+        for target, amount in counts["sites"].items():
             label = SERVICE_CATEGORY.get(target, OTHER_CATEGORY)
             categories[label] = categories.get(label, 0) + amount
+        for name, amount in counts["protections"].items():
+            categories[PROTECTIONS.get(name, {"label": name})["label"]] = amount
 
         def ranking(values: dict, limit: int | None = None) -> list[dict]:
             ordered = sorted(values.items(), key=lambda item: (-item[1], item[0]))
@@ -392,27 +532,31 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
 
     @router.get("/network/policy", **engine_only)
     async def get_network_policy():
-        policy = await load_policy(db.firewall_rules, network_policy, datetime.now(timezone.utc))
-        return {"version": policy["version"], "rules": policy["rules"]}
+        return await load_policy(db.firewall_rules, network_policy, datetime.now(timezone.utc))
 
     @router.post("/network/status", **engine_only)
     async def report_network_status(body: EngineReportModel):
-        await status.update_one(
-            {"_id": "engine"},
-            {"$set": {**body.model_dump(), "checked_at": datetime.now(timezone.utc)}},
-            upsert=True,
-        )
+        now = datetime.now(timezone.utc)
+        policy = await load_policy(db.firewall_rules, network_policy, now)
+        report = {**body.model_dump(), "checked_at": now}
+        if not body.error and body.version == policy["version"]:
+            report["applied_at"] = now
+        await status.update_one({"_id": "engine"}, {"$set": report}, upsert=True)
         return {"status": "ok"}
 
     @router.get("/dns/policy", **engine_only)
     async def get_dns_policy(version: str = Query("", max_length=64)):
         now = datetime.now(timezone.utc)
         policy = await load_policy(db.firewall_sites, site_policy, now)
-        await status.update_one(
-            {"_id": "dns"}, {"$set": {"version": version, "checked_at": now}}, upsert=True
-        )
-        unchanged = version == policy["version"]
-        return {"version": policy["version"], "rules": None if unchanged else policy["rules"]}
+        confirmed = version == policy["version"]
+        report = {"version": version, "checked_at": now, **({"applied_at": now} if confirmed else {})}
+        await status.update_one({"_id": "dns"}, {"$set": report}, upsert=True)
+        return {"version": policy["version"]} if confirmed else policy
+
+    @router.post("/dns/lists", **engine_only)
+    async def report_lists(body: ListsModel):
+        await status.update_one({"_id": "dns"}, {"$set": body.model_dump()}, upsert=True)
+        return {"status": "ok"}
 
     @router.post("/dns/attempts", **engine_only)
     async def record_attempts(body: AttemptsModel):
@@ -425,7 +569,10 @@ def create_firewall_router(db, get_current_user, require_admin, engine_key: str)
             UpdateOne(
                 {"_id": f"{item.client}|{item.target}|{item.window}"},
                 {
-                    "$setOnInsert": {"client": str(item.client), "target": item.target, "domain": item.domain},
+                    "$setOnInsert": {
+                        "client": str(item.client), "target": item.target,
+                        "protection": item.protection, "domain": item.domain,
+                    },
                     "$inc": {"queries": item.queries},
                     "$min": {"first_at": datetime.fromtimestamp(item.first_at, timezone.utc)},
                     "$max": {"last_at": datetime.fromtimestamp(item.last_at, timezone.utc)},

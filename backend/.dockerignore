@@ -6,6 +6,7 @@
 !settings.py
 !host_config.py
 !firewall_api.py
+!firewall_history.py
 !firewall_policy.py
 !firewall_catalog.json
 !crear_usuarios_iniciales.py

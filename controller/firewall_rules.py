@@ -29,7 +29,9 @@ FIREWALL_COOKIE = 0x4359444546570001
 COOKIE_MASK = 0xFFFFFFFFFFFFFFFF
 FIREWALL_TABLE = 0
 PRIORITIES = {"allow": 60, "block": 50}
-PROTOCOLS = {"any": None, "icmp": 1, "tcp": 6, "udp": 17}
+PROTOCOLS = {"any": None, "icmp": 1, "tcp": 6, "udp": 17, "gre": 47, "esp": 50}
+# Solo transportan túneles VPN: pueden bloquearse en toda la red.
+TUNNEL_PROTOCOLS = {"gre", "esp"}
 MAX_FLOWS = 4000
 SWITCH_TIMEOUT_SECONDS = 5
 
@@ -65,7 +67,7 @@ def compile_rule(rule):
     if ports and protocol not in {"tcp", "udp"}:
         raise ValueError("Los puertos requieren TCP o UDP")
     source, destination = _network(rule.get("source")), _network(rule.get("destination"))
-    if action == "block" and not (source or destination or ports):
+    if action == "block" and not (source or destination or ports or protocol in TUNNEL_PROTOCOLS):
         raise ValueError("Una regla no puede bloquear toda la red")
 
     flows = set()

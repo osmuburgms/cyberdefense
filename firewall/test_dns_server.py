@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import unittest
 from ipaddress import IPv4Address
+from types import SimpleNamespace
 
 import dns.flags
 import dns.message
@@ -14,7 +15,7 @@ LAB1, LAB2 = "192.168.20.11", "192.168.30.11"
 
 
 def policy(*rules):
-    return Policy({"version": "v", "rules": [
+    return Policy({"version": "v", "lists": [{"id": "threats", "urls": []}], "rules": [
         {"action": action, "sources": sources, "domains": domains} for action, sources, domains in rules
     ]})
 
@@ -23,21 +24,34 @@ class PolicyTests(unittest.TestCase):
     def test_blocks_subdomains_but_not_similar_names(self):
         rules = policy(("block", None, {"youtube.com": "YouTube"}))
         client = IPv4Address(LAB1)
-        self.assertEqual(rules.blocked(client, "youtube.com"), "YouTube")
-        self.assertEqual(rules.blocked(client, "m.www.youtube.com"), "YouTube")
-        self.assertIsNone(rules.blocked(client, "notyoutube.com"))
-        self.assertIsNone(rules.blocked(client, "youtube.com.ec"))
+        self.assertEqual(rules.blocked(client, "youtube.com", {}), ("YouTube", None))
+        self.assertEqual(rules.blocked(client, "m.www.youtube.com", {}), ("YouTube", None))
+        self.assertIsNone(rules.blocked(client, "notyoutube.com", {}))
+        self.assertIsNone(rules.blocked(client, "youtube.com.ec", {}))
 
     def test_source_and_allow_list(self):
         rules = policy(
             ("block", ["192.168.1.0/24", "192.168.20.0/24", "192.168.30.0/24"], {"x.com": "X"}),
             ("allow", ["192.168.30.0/24"], {"x.com": "X"}),
         )
-        self.assertEqual(rules.blocked(IPv4Address(LAB1), "x.com"), "X")
-        self.assertIsNone(rules.blocked(IPv4Address(LAB2), "x.com"))
+        self.assertEqual(rules.blocked(IPv4Address(LAB1), "x.com", {}), ("X", None))
+        self.assertIsNone(rules.blocked(IPv4Address(LAB2), "x.com", {}))
 
     def test_empty_group_applies_to_nobody(self):
-        self.assertIsNone(policy(("block", [], {"x.com": "X"})).blocked(IPv4Address(LAB1), "x.com"))
+        self.assertIsNone(policy(("block", [], {"x.com": "X"})).blocked(IPv4Address(LAB1), "x.com", {}))
+
+
+    def test_lists_apply_after_the_rules_of_the_administrator(self):
+        lists = {"threats": frozenset({"malo.com", "x.com", "falso.com"})}
+        rules = policy(("block", None, {"x.com": "X"}), ("allow", None, {"falso.com": "falso.com"}))
+        client = IPv4Address(LAB1)
+        self.assertEqual(rules.blocked(client, "www.malo.com", lists), ("malo.com", "threats"))
+        self.assertEqual(rules.blocked(client, "x.com", lists), ("X", None))
+        self.assertIsNone(rules.blocked(client, "falso.com", lists))
+        self.assertIsNone(rules.blocked(client, "bueno.com", lists))
+        # Una lista que el administrador desactivó ya no se consulta.
+        rules.lists = []
+        self.assertIsNone(rules.blocked(client, "malo.com", lists))
 
 
 class ClientMapTests(unittest.TestCase):
@@ -70,7 +84,7 @@ class ResolverTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.records = ["192.0.2.1"]
         self.online = True
-        self.resolver = Resolver([], ClientMap(""), Attempts(), forward=self.forward)
+        self.resolver = Resolver([], ClientMap(""), Attempts(), SimpleNamespace(domains={}), forward=self.forward)
         self.resolver.policy = policy(("block", None, {"youtube.com": "YouTube"}))
 
     async def forward(self, query):

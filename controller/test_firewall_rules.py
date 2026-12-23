@@ -44,6 +44,12 @@ class FirewallRulesTests(unittest.TestCase):
             with self.subTest(rule=rule), self.assertRaises(ValueError):
                 compile_rules([rule])
 
+    def test_tunnels_can_be_blocked_everywhere(self):
+        self.assertEqual(
+            compile_rule({"action": "block", "protocol": "gre"}),
+            {(PRIORITIES["block"], (("eth_type", 0x0800), ("ip_proto", 47)))},
+        )
+
     def test_switch_flows_match_compiled_flows(self):
         expected = compile_rule({"action": "block", "source": "192.168.20.0/24"})
         flow = SimpleNamespace(priority=PRIORITIES["block"], match={

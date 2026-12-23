@@ -241,7 +241,7 @@ El backend guarda las reglas en MongoDB y decide cuáles están vigentes (`backe
 - `expires_at` (fecha con zona horaria) retira la regla sola al llegar la hora.
 - `schedule` limita la regla a unos días y horas: `{"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "17:00"}`, con `0` para el lunes. Si `end` no es posterior a `start`, termina al día siguiente. Usa la zona `America/Guayaquil`; se cambia con `IPS_TIMEZONE` en `docker/.env`.
 - `source_group` aplica la regla a un grupo o a los equipos de una persona, en lugar de `source`. Un grupo sin equipos no afecta a nadie.
-- `state` indica lo que confirmó el switch: `applied`, `pending`, `scheduled` (fuera de horario), `disabled`, `expired` o `unknown` si el motor no responde.
+- `state` indica lo que confirmó el switch: `applied`, `pending`, `scheduled` (fuera de horario), `disabled`, `expired` o `unknown` si el motor no responde. Al guardar un cambio, solo queda en `pending` la regla modificada (o las que usan el grupo editado).
 - Un bloqueo corta los paquetes en el sentido origen → destino. Sin protocolo ni puerto también impide las respuestas a conexiones iniciadas por el destino.
 - Solo cubre IPv4 y tráfico que cruza `SDN_Net`. Si Ryu o el motor se detienen, el switch conserva las reglas.
 
@@ -261,6 +261,28 @@ El servicio `dns` responde que el sitio no existe cuando una regla lo bloquea y 
 - Las consultas repetidas de un equipo al mismo sitio en 5 minutos cuentan como un intento. El registro se borra a los 90 días y no genera alertas. Las estadísticas solo cubren sitios, no las reglas por IP o puerto, y solo las ve el administrador.
 - No cubre VPN, DNS sobre HTTPS fuera del catálogo ni aplicaciones que usan direcciones IP fijas. Usa la categoría `dns-cifrado` para los proveedores conocidos.
 - Si el servicio `dns` se detiene, los equipos del laboratorio no resuelven nombres.
+
+### Protección contra amenazas y VPN
+
+Dos interruptores, apagados al instalar, que se aplican a todos los equipos:
+
+| Protección | Qué bloquea |
+|------------|-------------|
+| Malware y phishing | Dominios de la lista *Threat Intelligence Feeds* (medium) de [HaGeZi](https://github.com/hagezi/dns-blocklists) |
+| VPN y proxys | Dominios de VPN, proxys, Tor y DNS cifrado (HaGeZi) y, en el switch, UDP 500, 1194, 1701, 4500 y 51820, TCP 1194 y 1723, GRE y ESP |
+
+- El servicio `dns` descarga las listas cada 12 horas, solo si están activas, y guarda una copia en el volumen `firewall_lists`. Si la descarga falla, sigue con la última copia y reintenta cada 5 minutos.
+- Las reglas `allow` prevalecen: una de sitios corrige un falso positivo y una de red permite la VPN de la empresa.
+- No detecta VPN disfrazadas de HTTPS ni servidores ausentes de la lista.
+- Las listas tienen licencia GPL-3.0 y no se incluyen en este repositorio.
+
+### Historial de cambios
+
+Cada cambio de reglas, grupos y protecciones guarda quién lo hizo, cuándo y el contenido anterior y nuevo. Cada entrada incluye la huella SHA-256 de la anterior. Con la auditoría activa, la huella se publica en Solana; las reglas y los nombres no salen de MongoDB.
+
+**Verificar integridad** recalcula la cadena y compara la última huella sellada con la transacción. No detecta el borrado de los cambios más recientes si no queda ninguno posterior.
+
+### Otras redes
 
 Fuera del laboratorio VNX, define `IPS_DNS_LISTEN`, `IPS_DNS_PORT` y `IPS_DNS_CLIENT_MAP=` en `docker/.env` y entrega esa dirección como DNS a los equipos.
 
@@ -297,6 +319,9 @@ Con Linux 6.19 o posterior, `mongo:8.0` no arranca. Añade `IPS_MONGO_IMAGE=mong
 | GET | `/api/firewall/catalog` | JWT · servicios y categorías disponibles |
 | GET / POST | `/api/firewall/groups` | GET: todos · POST: admin |
 | PUT / DELETE | `/api/firewall/groups/{id}` | admin · no se borra un grupo en uso |
+| GET | `/api/firewall/protections` | JWT · estado de las listas y del bloqueo de VPN |
+| PATCH | `/api/firewall/protections/{id}` | admin · `threats` o `vpn` |
+| GET | `/api/firewall/history`, `/api/firewall/history/verify` | admin · cambios e integridad |
 | GET | `/api/firewall/attempts`, `/api/firewall/stats` | admin · intentos bloqueados; filtros `start`, `end` y `client` |
 | GET | `/api/blockchain/diag`, `/api/blockchain/tx/{sig}` | JWT |
 | GET | `/api/health` | JWT |

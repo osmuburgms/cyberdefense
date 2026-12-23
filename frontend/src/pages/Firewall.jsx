@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import GroupForm from '../components/firewall/GroupForm.jsx';
+import History from '../components/firewall/History.jsx';
+import Protections from '../components/firewall/Protections.jsx';
 import RuleForm from '../components/firewall/RuleForm.jsx';
 import Stats from '../components/firewall/Stats.jsx';
-import { Card, PRIMARY } from '../components/firewall/ui.jsx';
+import { Alert, Card, PRIMARY, Switch } from '../components/firewall/ui.jsx';
 import { STATES, addressLabel, addressNames, scheduleLabel, sourceLabel } from '../components/firewall/labels.js';
 
 const REFRESH_MS = 4000;
 const TABS = [
   { id: 'sites', label: 'Sitios y servicios' },
   { id: 'rules', label: 'IP y puertos' },
+  { id: 'protections', label: 'Protección' },
   { id: 'groups', label: 'Grupos y personas' },
   { id: 'stats', label: 'Estadísticas', admin: true },
+  { id: 'history', label: 'Historial', admin: true },
 ];
 const RULES_INFO = {
   sites: {
@@ -70,18 +74,13 @@ function RulesTable({ kind, rules, context, isAdmin, onToggle, onEdit, onDelete 
                 <td className={`whitespace-nowrap py-2.5 pr-3 font-semibold ${state.className}`} title={state.hint}>{state.label}</td>
                 {isAdmin && (
                   <td className="py-2 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={rule.enabled}
-                        aria-label={`Regla ${rule.name}`}
+                    <div className="inline-flex items-center gap-1.5">
+                      <Switch
+                        checked={rule.enabled}
+                        label={`Regla ${rule.name}`}
                         title={rule.enabled ? 'Desactivar' : 'Activar'}
                         onClick={() => onToggle(rule)}
-                        className={`relative mr-1 h-5 w-9 rounded-full transition-colors ${rule.enabled ? 'bg-blue-600' : 'bg-gray-600'}`}
-                      >
-                        <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${rule.enabled ? 'translate-x-4' : ''}`} />
-                      </button>
+                      />
                       <IconButton label={`Editar ${rule.name}`} onClick={() => onEdit(rule)}><Pencil size={14} /></IconButton>
                       <IconButton label={`Eliminar ${rule.name}`} danger onClick={() => onDelete(rule)}><Trash2 size={14} /></IconButton>
                     </div>
@@ -185,7 +184,7 @@ export default function Firewall({ api, isAdmin }) {
           ))}
         </div>
 
-        {error && <p role="alert" className="rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-400">{error}</p>}
+        {error && <Alert>{error}</Alert>}
 
         {isRules && (
           <Card title={TABS.find((item) => item.id === tab).label} subtitle={RULES_INFO[tab].subtitle} actions={addButton}>
@@ -230,7 +229,9 @@ export default function Firewall({ api, isAdmin }) {
           </Card>
         )}
 
+        {tab === 'protections' && <Protections api={api} isAdmin={isAdmin} />}
         {tab === 'stats' && isAdmin && <Stats api={api} context={context} />}
+        {tab === 'history' && isAdmin && <History api={api} context={context} />}
       </div>
 
       {editing && isRules && <RuleForm kind={tab} rule={editing.item} context={context} onSave={save} onClose={() => setEditing(null)} />}

@@ -133,6 +133,8 @@ services:
     security_opt: [no-new-privileges:true]
     read_only: true
     tmpfs: [/tmp]
+    volumes:
+      - firewall_lists:/var/lib/cyberdefense-lists
 
   detector:
     build: ../ai
@@ -186,6 +188,7 @@ services:
 
 volumes:
   mongo_data:
+  firewall_lists:
   solana_ledger:
 
 networks:

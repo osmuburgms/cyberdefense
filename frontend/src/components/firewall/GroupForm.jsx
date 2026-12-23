@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Chip, Dialog, FormField, INPUT, PRIMARY, SECONDARY } from './ui.jsx';
+import { Alert, Chip, Dialog, FormField, INPUT, PRIMARY, SECONDARY } from './ui.jsx';
 import { shortAddress } from './labels.js';
 
 export default function GroupForm({ group, context, onSave, onClose }) {
@@ -35,7 +35,7 @@ export default function GroupForm({ group, context, onSave, onClose }) {
     <Dialog title={group ? `Editar «${group.name}»` : 'Nuevo grupo o persona'} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-col">
         <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
-          {error && <p role="alert" className="rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-400">{error}</p>}
+          {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Tipo">
               <select className={INPUT} value={kind} onChange={(event) => setKind(event.target.value)}>

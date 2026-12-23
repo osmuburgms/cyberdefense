@@ -46,6 +46,27 @@ export function FormField({ label, hint, children }) {
   );
 }
 
+export function Switch({ checked, label, title, disabled, onClick }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 ${checked ? 'bg-blue-600' : 'bg-gray-600'}`}
+    >
+      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : ''}`} />
+    </button>
+  );
+}
+
+export function Alert({ children }) {
+  return <p role="alert" className="rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-400">{children}</p>;
+}
+
 export function Chip({ active, onClick, children, ...rest }) {
   return (
     <button
