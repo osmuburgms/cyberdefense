@@ -197,6 +197,7 @@ start_sdn() {
 
 configure_gateway() {
     local address dns_listen dns_port
+    ensure_gateway_started
     dns_listen="$(sed -n 's/^IPS_DNS_LISTEN=//p' "$DOCKER_DIR/.env" | tail -n 1)"
     dns_port="$(sed -n 's/^IPS_DNS_PORT=//p' "$DOCKER_DIR/.env" | tail -n 1)"
     sudo lxc-attach -n gateway -- env \
@@ -208,6 +209,38 @@ configure_gateway() {
     [[ -n "$address" ]] || fail "El nodo gateway no tiene dirección en virbr0."
     # Camino de vuelta de las respuestas DNS hacia los equipos del laboratorio.
     sudo ip route replace 10.66.0.0/16 via "$address" dev virbr0
+}
+
+ensure_gateway_started() {
+    local status vm_state
+    status="$(sudo vnx -f "$SCENARIO" --show-status)" ||
+        fail "No se pudo consultar el estado de gateway en VNX."
+    vm_state="$(awk '$1 == "gateway" && $2 == "lxc" {print $3; exit}' <<< "$status")"
+
+    case "$vm_state" in
+        running)
+            return
+            ;;
+        defined)
+            sudo vnx -f "$SCENARIO" --start --no-console -M gateway ||
+                fail "No se pudo iniciar el nodo gateway."
+            ;;
+        undefined)
+            sudo vnx -f "$SCENARIO" --define -M gateway ||
+                fail "No se pudo definir el nodo gateway."
+            sudo vnx -f "$SCENARIO" --start --no-console -M gateway ||
+                fail "No se pudo iniciar el nodo gateway."
+            ;;
+        *)
+            fail "VNX no reporta un estado válido para gateway (estado: ${vm_state:-ausente})."
+            ;;
+    esac
+
+    status="$(sudo vnx -f "$SCENARIO" --show-status)" ||
+        fail "No se pudo verificar el estado del nodo gateway."
+    vm_state="$(awk '$1 == "gateway" && $2 == "lxc" {print $3; exit}' <<< "$status")"
+    [[ "$vm_state" == running ]] ||
+        fail "El nodo gateway no quedó iniciado (estado: ${vm_state:-ausente})."
 }
 
 start_host_agent() {

@@ -420,3 +420,165 @@ Para liberar solo el host probado, ve en el dashboard a **Servicios y blockchain
 ## Alcance de las categorías
 
 Las cinco etiquetas de mitigación se registran sintéticamente después de confirmar el DROP en OVS. No demuestran que el modelo actual detecte esos ataques; para validar detección automática se requiere una prueba separada y autorizada con tráfico de laboratorio o capturas, y revisar los registros del detector.
+
+## Pruebas funcionales del firewall en VNX
+
+Estas pruebas generan únicamente consultas DNS y conexiones HTTP entre equipos de la topología SDN local. Mantén abierto el dashboard como administrador. Los comandos de consola usan `con1`, que es la consola LXC que muestra VNX para este escenario.
+
+Desde el host, abre las consolas que necesites:
+
+```bash
+cd ~/cyberdefense
+sudo vnx -f docker/.runtime/datacenter_sdn.xml --console-info -M lab1pc1
+sudo vnx -f docker/.runtime/datacenter_sdn.xml --console con1 -M lab1pc1
+```
+
+Inicia otra consola con `-M lab1pc2` cuando la prueba lo indique. En cada equipo, inicia sesión como `root` (contraseña inicial `root`). Para un equipo de Lab 1, deja su ruta y DNS apuntando al gateway:
+
+```bash
+ip route replace default via 192.168.20.1 dev eth1
+printf 'nameserver 192.168.20.1\noptions timeout:2 attempts:2\n' > /etc/resolv.conf
+ip route get 1.1.1.1
+```
+
+Debe aparecer `via 192.168.20.1 dev eth1`. Antes de probar un bloqueo de sitios, confirma que un dominio de control resuelve:
+
+```bash
+getent ahostsv4 example.org
+```
+
+Si el dominio de control no resuelve, detén la prueba y revisa gateway/DNS; una falla general de resolución no demuestra que una regla esté bloqueando.
+
+### Sitios y servicios: bloqueo por dominio
+
+Antes de crear la regla, confirma también que la página carga:
+
+```bash
+python3 -c "from urllib.request import urlopen; print(urlopen('https://example.com', timeout=10).status)"
+```
+
+Debe devolver `200`.
+
+En **Firewall → Sitios y servicios → Nueva regla**, crea:
+
+- Nombre: `Prueba bloqueo example`
+- Acción: **Bloquear**
+- Otros sitios: `example.com`
+- Alcance: red **Laboratorio 1 (`192.168.20.0/24`)**
+- Sin categorías, servicios, horario ni caducidad
+
+Espera a que el estado muestre **Activa**. En `lab1pc1`, compara el dominio de control con el bloqueado:
+
+```bash
+for n in 1 2 3; do
+  echo "Control example.org, intento $n:"
+  getent ahostsv4 example.org || echo "SIN RESPUESTA"
+  sleep 2
+done
+
+echo "Bloqueado example.com:"
+getent ahostsv4 example.com || echo "SIN RESPUESTA (esperado)"
+
+python3 -c "from urllib.request import urlopen; print(urlopen('https://example.com', timeout=8).status)" ||
+  echo "El sitio no carga por el bloqueo DNS (esperado)"
+```
+
+Resultado esperado: `example.org` muestra direcciones en los tres intentos y `example.com` no devuelve direcciones ni carga. La prueba realizada en este laboratorio obtuvo ese resultado con la regla activa para Lab 1. En **Estadísticas** puede aparecer el intento DNS; varias consultas al mismo sitio se agrupan. Desactiva o elimina la regla al terminar y confirma que `example.com` vuelva a resolver y cargar.
+
+### IP y puertos: bloquear un puerto TCP concreto
+
+Esta prueba crea un servicio HTTP de prueba en `lab1pc2` y bloquea solo TCP/8080 desde `lab1pc1`. En la consola de `lab1pc2`, prepara dos puertos de prueba:
+
+```bash
+mkdir -p /tmp/fw-test
+printf 'prueba local del firewall\n' > /tmp/fw-test/index.html
+nohup python3 -m http.server 8080 --bind 0.0.0.0 --directory /tmp/fw-test >/tmp/fw-test-8080.log 2>&1 </dev/null &
+echo $! > /tmp/fw-test-8080.pid
+nohup python3 -m http.server 8081 --bind 0.0.0.0 --directory /tmp/fw-test >/tmp/fw-test-8081.log 2>&1 </dev/null &
+echo $! > /tmp/fw-test-8081.pid
+```
+
+En la consola de `lab1pc1`, comprueba primero que ambos puertos responden:
+
+```bash
+for port in 8080 8081; do
+  python3 -c "from urllib.request import urlopen; print(urlopen('http://192.168.20.12:${port}/', timeout=3).status)"
+done
+```
+
+Ambos deben devolver `200`. En el dashboard, ve a **IP y puertos → Nueva regla** y configura:
+
+- Nombre: `Prueba TCP 8080 Lab 1`
+- Acción: **Bloquear**
+- Origen: `192.168.20.11/32`
+- Destino: `192.168.20.12`
+- Protocolo: **TCP**
+- Puertos: `8080`
+
+Espera a que la regla figure como **Activa** y repite la petición a los dos puertos:
+
+```bash
+for port in 8080 8081; do
+  echo "Puerto $port:"
+  python3 -c "from urllib.request import urlopen; print(urlopen('http://192.168.20.12:${port}/', timeout=3).status)"
+done
+```
+
+TCP/8080 debe fallar por timeout; TCP/8081 debe seguir devolviendo `200`. Eso comprueba que la regla alcanza el flujo indicado y no bloquea todo el equipo. Si necesitas inspeccionar OVS:
+
+```bash
+sudo ovs-ofctl -O OpenFlow13 dump-flows SDN_Net
+```
+
+Busca una entrada de prioridad `50` que coincida con `192.168.20.11`, `192.168.20.12` y `tcp_dst=8080`. Al terminar, elimina la regla y comprueba que 8080 vuelva a devolver `200`. Detén únicamente los dos servidores de prueba en `lab1pc2`:
+
+```bash
+kill "$(cat /tmp/fw-test-8080.pid)" "$(cat /tmp/fw-test-8081.pid)"
+```
+
+### Grupos y personas: alcance de una regla por IP
+
+Un **grupo** reúne equipos; una **persona** es un nombre responsable al que se asocian IP o redes. Ambos se usan como alcance de las reglas. No identifican al usuario que inició sesión: para que el alcance sea fiable, las direcciones de los equipos deben ser fijas o estar reservadas.
+
+Para comprobar un grupo con una regla de sitios:
+
+1. En **Grupos y personas → Nuevo grupo o persona**, elige **Grupo de equipos**, pon `Prueba firewall Lab 1` y añade `192.168.20.11/32`.
+2. Confirma primero que `example.org` resuelve desde `lab1pc1` y `lab1pc2`. Ambos deben tener la ruta y el DNS de Lab 1 configurados.
+3. En **Sitios y servicios**, crea una regla para bloquear solo `example.org` y selecciona `Prueba firewall Lab 1` como alcance.
+4. Cuando la regla esté **Activa**, `example.org` no debe resolver en `lab1pc1`, pero sí en `lab1pc2` (`192.168.20.12`), que no es miembro.
+5. Edita el grupo y cambia temporalmente el miembro a `192.168.20.12/32`. Cuando la regla vuelva a estar **Activa**, el resultado debe invertirse: `lab1pc1` resuelve y `lab1pc2` no.
+6. Elimina primero la regla y luego el grupo. El backend no permite borrar un grupo que todavía tenga reglas asociadas.
+
+Para probar el tipo **Persona**, repite la prueba de sitios usando **Persona responsable** en lugar de **Grupo de equipos**: crea `Persona prueba` con `192.168.20.11/32`, asígnala como alcance de una regla para `example.org` y verifica que bloquee `lab1pc1` pero no `lab1pc2`. Elimina primero la regla y luego la persona.
+
+### Protección: malware, phishing, VPN y proxys
+
+Los interruptores de **Protección** están apagados inicialmente. Al activarlos, sus políticas se aplican a **todos los equipos**, a diferencia de una regla con alcance limitado:
+
+- **Malware y phishing** descarga una lista pública de dominios asociados con malware, phishing y suplantación. El DNS del firewall niega esos nombres. La lista se actualiza cada 12 horas; si falla una descarga, se conserva la última copia y se reintenta cada 5 minutos.
+- **VPN y proxys** usa una lista de dominios y agrega bloqueos de red en el switch para protocolos y puertos comunes de VPN: UDP `500, 1194, 1701, 4500, 51820`; TCP `1194, 1723`; además de GRE y ESP. El sensor puede registrar intentos de evasión. No detecta una VPN que se disfraza de HTTPS.
+
+Para comprobar **Malware y phishing**, activa el interruptor y espera el estado **Activa**; revisa que la tarjeta muestre una cantidad de dominios y una fecha de actualización. No visites dominios reales de malware/phishing como prueba.
+
+Para comprobar el bloqueo de puertos de **VPN y proxys** sin iniciar un túnel VPN, usa el servicio HTTP local de prueba. En `lab1pc2`, inicia un servidor de prueba en TCP/1194:
+
+```bash
+mkdir -p /tmp/fw-test
+printf 'prueba local del firewall\n' > /tmp/fw-test/index.html
+nohup python3 -m http.server 1194 --bind 0.0.0.0 --directory /tmp/fw-test >/tmp/fw-test-1194.log 2>&1 </dev/null &
+echo $! > /tmp/fw-test-1194.pid
+```
+
+Desde `lab1pc1`, confirma primero que responde:
+
+```bash
+python3 -c "from urllib.request import urlopen; print(urlopen('http://192.168.20.12:1194/', timeout=3).status)"
+```
+
+Debe devolver `200`. Activa **VPN y proxys** y espera hasta que muestre **Activa**; vuelve a ejecutar la petición. TCP/1194 debe expirar, mientras los otros puertos de prueba que no tengan regla deben seguir respondiendo. Desactiva la protección y comprueba que TCP/1194 vuelva a devolver `200`. Detén el servidor de prueba:
+
+```bash
+kill "$(cat /tmp/fw-test-1194.pid)"
+```
+
+Desactiva las protecciones al terminar las comprobaciones; la protección VPN puede impedir conexiones VPN legítimas de todos los equipos. Para permitir una VPN corporativa autorizada o corregir un falso positivo, crea una regla **Permitir** específica y limitada en **IP y puertos** o **Sitios y servicios**.
