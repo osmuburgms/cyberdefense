@@ -284,7 +284,7 @@ async def require_admin(user: dict = Depends(get_current_user)):
     return user
 
 
-app.include_router(create_firewall_router(db, get_current_user, require_admin))
+app.include_router(create_firewall_router(db, get_current_user, require_admin, ENGINE_API_KEY))
 
 
 async def engine_or_user(request: Request):

@@ -1,0 +1,43 @@
+{
+  "redes-sociales": {"label": "Redes sociales", "services": {
+    "Facebook": ["facebook.com", "fb.com", "fb.watch", "fbcdn.net", "facebook.net"],
+    "Instagram": ["instagram.com", "cdninstagram.com", "ig.me"],
+    "Threads": ["threads.net", "threads.com"],
+    "TikTok": ["tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokcdn-us.com", "ttwstatic.com", "byteoversea.com", "ibytedtos.com"],
+    "X (Twitter)": ["x.com", "twitter.com", "twimg.com", "t.co"],
+    "Snapchat": ["snapchat.com", "sc-cdn.net", "snapkit.com"],
+    "Pinterest": ["pinterest.com", "pinimg.com"],
+    "Reddit": ["reddit.com", "redd.it", "redditmedia.com", "redditstatic.com"]
+  }},
+  "videos": {"label": "Videos y streaming", "services": {
+    "YouTube": ["youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com", "youtubei.googleapis.com", "youtube.googleapis.com"],
+    "Netflix": ["netflix.com", "netflix.net", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net"],
+    "Twitch": ["twitch.tv", "ttvnw.net", "jtvnw.net"],
+    "Disney+": ["disneyplus.com", "disney-plus.net", "dssott.com", "bamgrid.com"],
+    "Prime Video": ["primevideo.com", "aiv-cdn.net", "aiv-delivery.net"],
+    "Max": ["max.com", "hbomax.com"],
+    "Vimeo": ["vimeo.com", "vimeocdn.com"],
+    "Dailymotion": ["dailymotion.com", "dmcdn.net"]
+  }},
+  "musica": {"label": "Música", "services": {
+    "Spotify": ["spotify.com", "scdn.co", "spotifycdn.com"],
+    "SoundCloud": ["soundcloud.com", "sndcdn.com"],
+    "Deezer": ["deezer.com", "dzcdn.net"]
+  }},
+  "mensajeria": {"label": "Mensajería", "services": {
+    "WhatsApp": ["whatsapp.com", "whatsapp.net", "wa.me"],
+    "Telegram": ["telegram.org", "telegram.me", "t.me", "web.telegram.org"],
+    "Discord": ["discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media"],
+    "Signal": ["signal.org", "whispersystems.org"]
+  }},
+  "juegos": {"label": "Juegos", "services": {
+    "Steam": ["steampowered.com", "steamcommunity.com", "steamstatic.com", "steamcontent.com", "steamserver.net"],
+    "Roblox": ["roblox.com", "rbxcdn.com"],
+    "Epic Games": ["epicgames.com", "epicgames.dev", "fortnite.com", "unrealengine.com"],
+    "Riot Games": ["riotgames.com", "leagueoflegends.com", "playvalorant.com", "pvp.net"],
+    "Minecraft": ["minecraft.net", "mojang.com", "minecraftservices.com"]
+  }},
+  "dns-cifrado": {"label": "DNS cifrado (evasión)", "services": {
+    "DNS cifrado": ["dns.google", "cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "doh.opendns.com", "dns.nextdns.io", "dns.adguard-dns.com", "dns.adguard.com", "doh.cleanbrowsing.org", "dns.mullvad.net", "doh.dns.sb"]
+  }}
+}

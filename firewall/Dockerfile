@@ -8,10 +8,10 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir --requirement requirements.txt && \
     python -m pip check
 
-COPY engine.py ./
+COPY engine.py dns_server.py ./
 USER 10001:10001
 
-# El motor renueva este archivo en cada ciclo completado.
+# El motor y el DNS renuevan este archivo en cada ciclo completado.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/cyberdefense-firewall-ready') > 45)"]
 

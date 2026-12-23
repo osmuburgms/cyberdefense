@@ -164,7 +164,7 @@ Ejecuta `./cyberdefense_manager.sh --help` para ver la lista en el sistema. Los 
 | `./cyberdefense_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
 | `./cyberdefense_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
 | `./cyberdefense_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
-| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` / `logs-firewall` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
+| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` / `logs-firewall` / `logs-dns` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
 
@@ -241,6 +241,26 @@ El administrador bloquea o permite tráfico por origen, destino, protocolo y pue
 - Un bloqueo corta los paquetes en el sentido origen → destino. Sin protocolo ni puerto también impide las respuestas a conexiones iniciadas por el destino.
 - Solo cubre IPv4 y tráfico que cruza `SDN_Net`. Si Ryu o el motor se detienen, el switch conserva las reglas.
 
+### Bloqueo de sitios
+
+El servicio `dns` responde que el sitio no existe cuando una regla lo bloquea y reenvía el resto. El gateway le entrega todas las consultas de las VLAN, aunque el equipo configure otro servidor.
+
+```json
+{"name": "Laboratorio 1 sin videos", "action": "block", "source": "192.168.20.0/24",
+ "categories": ["videos"], "services": ["Facebook"], "domains": ["ejemplo.com"]}
+```
+
+- Basta con uno de los tres: `domains` incluye sus subdominios; `services` y `categories` salen de `backend/firewall_catalog.json`. Sin `source` se aplica a todos.
+- `allow` prevalece sobre `block`.
+- Un cambio llega al DNS en unos 3 segundos. Un equipo puede recordar la respuesta anterior hasta 60 segundos y las conexiones ya abiertas no se cortan.
+- Las consultas repetidas de un equipo al mismo sitio en 5 minutos cuentan como un intento. El registro se borra a los 90 días y no genera alertas.
+- No cubre VPN, DNS sobre HTTPS fuera del catálogo ni aplicaciones que usan direcciones IP fijas. Usa la categoría `dns-cifrado` para los proveedores conocidos.
+- Si el servicio `dns` se detiene, los equipos del laboratorio no resuelven nombres.
+
+Fuera del laboratorio VNX, define `IPS_DNS_LISTEN`, `IPS_DNS_PORT` y `IPS_DNS_CLIENT_MAP=` en `docker/.env` y entrega esa dirección como DNS a los equipos.
+
+### MongoDB
+
 Con Linux 6.19 o posterior, `mongo:8.0` no arranca. Añade `IPS_MONGO_IMAGE=mongo:7.0` a `docker/.env` en una instalación nueva o en una que ya use 7.0; no abras con 7.0 datos creados con 8.0.
 
 ---
@@ -267,6 +287,10 @@ Con Linux 6.19 o posterior, `mongo:8.0` no arranca. Añade `IPS_MONGO_IMAGE=mong
 | POST | `/api/switch-status/clear` | JWT o `X-API-Key` |
 | GET / POST | `/api/firewall/rules` | GET: todos · POST: admin |
 | PUT / PATCH / DELETE | `/api/firewall/rules/{id}` | admin · PATCH solo activa o desactiva |
+| GET / POST | `/api/firewall/sites` | GET: todos · POST: admin |
+| PUT / PATCH / DELETE | `/api/firewall/sites/{id}` | admin · PATCH solo activa o desactiva |
+| GET | `/api/firewall/catalog` | JWT · servicios y categorías disponibles |
+| GET | `/api/firewall/attempts` | admin · intentos bloqueados |
 | GET | `/api/blockchain/diag`, `/api/blockchain/tx/{sig}` | JWT |
 | GET | `/api/health` | JWT |
 | GET | `/health/live`, `/health/ready` | comprobaciones locales de proceso y MongoDB |

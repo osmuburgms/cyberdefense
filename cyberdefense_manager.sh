@@ -14,9 +14,9 @@ MITIGATION_COOKIE="0x4359444546450001/0xffffffffffffffff"
 
 usage() {
     cat <<'TEXT'
-Uso: ./cyberdefense_manager.sh {init-config|build|config|start|start-core|start-sensor|stop|stop-sdn|status}
+Uso: ./cyberdefense_manager.sh {init-config|build|config|start|start-core|start-sensor|configure-gateway|stop|stop-sdn|status}
      ./cyberdefense_manager.sh {create-users|setup-audit [clave.json]|clean-switch|restart-backend|restart-ia}
-     ./cyberdefense_manager.sh {logs-backend|logs-ryu|logs-ia|logs-firewall}
+     ./cyberdefense_manager.sh {logs-backend|logs-ryu|logs-ia|logs-firewall|logs-dns}
 TEXT
 }
 
@@ -195,6 +195,21 @@ start_sdn() {
     fail "$SWITCH no estableció OpenFlow con Ryu. Revisa ./cyberdefense_manager.sh logs-ryu."
 }
 
+configure_gateway() {
+    local address dns_listen dns_port
+    dns_listen="$(sed -n 's/^IPS_DNS_LISTEN=//p' "$DOCKER_DIR/.env" | tail -n 1)"
+    dns_port="$(sed -n 's/^IPS_DNS_PORT=//p' "$DOCKER_DIR/.env" | tail -n 1)"
+    sudo lxc-attach -n gateway -- env \
+        IPS_DNS_LISTEN="${dns_listen:-192.168.122.1}" IPS_DNS_PORT="${dns_port:-5300}" \
+        bash -c "$(<"$PROJECT_DIR/scripts/configure_gateway.sh")" ||
+        fail "No se pudo configurar el nodo gateway."
+    address="$(sudo lxc-attach -n gateway -- ip -o -4 addr show |
+        awk '$4 ~ /^192[.]168[.]122[.]/ {sub("/.*", "", $4); print $4; exit}')"
+    [[ -n "$address" ]] || fail "El nodo gateway no tiene dirección en virbr0."
+    # Camino de vuelta de las respuestas DNS hacia los equipos del laboratorio.
+    sudo ip route replace 10.66.0.0/16 via "$address" dev virbr0
+}
+
 start_host_agent() {
     local ryu_api_port="${IPS_RYU_API_PORT:-}"
     command_exists python3
@@ -344,7 +359,7 @@ case "${1:-}" in
         init_config
         exit
         ;;
-    build|config|start|start-core|start-sensor|stop|stop-sdn|status|create-users|setup-audit|clean-switch|restart-ia|restart-backend|logs-ia|logs-backend|logs-ryu|logs-firewall)
+    build|config|start|start-core|start-sensor|configure-gateway|stop|stop-sdn|status|create-users|setup-audit|clean-switch|restart-ia|restart-backend|logs-ia|logs-backend|logs-ryu|logs-firewall|logs-dns)
         initialize_state
         ;;
     -h|--help)
@@ -369,6 +384,7 @@ case "$1" in
         start_host_agent
         start_core
         start_sdn
+        configure_gateway
         start_sensor
         ;;
     start-core)
@@ -377,6 +393,10 @@ case "$1" in
         ;;
     start-sensor)
         start_sensor
+        ;;
+    configure-gateway)
+        sudo -v
+        configure_gateway
         ;;
     stop)
         compose --profile '*' down
@@ -418,5 +438,8 @@ case "$1" in
         ;;
     logs-firewall)
         compose logs -f firewall
+        ;;
+    logs-dns)
+        compose logs -f dns
         ;;
 esac

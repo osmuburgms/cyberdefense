@@ -68,13 +68,14 @@ El nodo `gateway` ocupa la dirección .1 de cada VLAN y da salida a Internet
 por `virbr0`. Así la navegación de los equipos cruza el switch SDN. Las VLAN
 siguen aisladas entre sí.
 
-Con el escenario iniciado, desde la raíz del proyecto y en este orden:
+`./cyberdefense_manager.sh start` configura el gateway. Para repetirlo sin
+reiniciar el resto: `./cyberdefense_manager.sh configure-gateway`. Después,
+en cada equipo:
 
-    sudo lxc-attach -n gateway -- bash -c "$(cat scripts/configure_gateway.sh)"
     sudo lxc-attach -n lab1pc1 -- bash -c "$(cat scripts/configure_target.sh)"
 
-Repite el segundo comando en cada equipo. Las rutas no sobreviven al reinicio
-de un contenedor: vuelve a ejecutar los scripts en ese caso. Si el escenario ya
+Las rutas no sobreviven al reinicio
+de un contenedor: vuelve a configurarlo en ese caso. Si el escenario ya
 estaba en marcha antes de añadir el nodo, créalo una vez:
 
     sudo vnx -f docker/.runtime/datacenter_sdn.xml --create --no-console -M gateway

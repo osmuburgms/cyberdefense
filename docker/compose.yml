@@ -110,6 +110,29 @@ services:
     read_only: true
     tmpfs: [/tmp]
 
+  dns:
+    build: ../firewall
+    command: ["python", "dns_server.py"]
+    init: true
+    restart: unless-stopped
+    # Necesita ver la IP de cada equipo y la red virbr0 del laboratorio.
+    network_mode: host
+    environment:
+      IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
+      IPS_FIREWALL_API_URL: http://127.0.0.1:${IPS_BACKEND_PORT:-8001}/api/firewall
+      IPS_DNS_LISTEN: ${IPS_DNS_LISTEN:-192.168.122.1}
+      IPS_DNS_PORT: ${IPS_DNS_PORT:-5300}
+      IPS_DNS_UPSTREAMS: ${IPS_DNS_UPSTREAMS:-1.1.1.1,8.8.8.8}
+      # El gateway presenta 192.168.x.y como 10.66.x.y.
+      IPS_DNS_CLIENT_MAP: ${IPS_DNS_CLIENT_MAP-10.66.0.0/16=192.168.0.0/16}
+    depends_on:
+      backend:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+
   detector:
     build: ../ai
     profiles: [sensor]

@@ -8,6 +8,8 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
 fi
 
 LIBVIRT_GATEWAY=192.168.122.1
+DNS_SERVER="${IPS_DNS_LISTEN:-192.168.122.1}"
+DNS_PORT="${IPS_DNS_PORT:-5300}"
 
 interface_for() {
   ip -o -4 addr show | awk -v prefix="$1" 'index($4, prefix) == 1 {print $2; exit}'
@@ -59,8 +61,21 @@ iptables -P FORWARD DROP
 prepare_chain filter FORWARD CYBERDEFENSE_FWD
 iptables -A CYBERDEFENSE_FWD -i "$EXTERNAL_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 prepare_chain nat POSTROUTING CYBERDEFENSE_NAT
+prepare_chain nat PREROUTING CYBERDEFENSE_DNS
+# El DNS del firewall debe ver qué equipo pregunta. Se usa 10.66.x.y porque
+# 192.168.1.0/24 suele coincidir con la red física del anfitrión.
+for vlan in 1 20 30; do
+  iptables -t nat -A CYBERDEFENSE_NAT -s "192.168.$vlan.0/24" -d "$DNS_SERVER" -j NETMAP --to "10.66.$vlan.0/24"
+done
 iptables -t nat -A CYBERDEFENSE_NAT -o "$EXTERNAL_IF" -j MASQUERADE
 for interface in "${SDN_IFS[@]}"; do
+  for protocol in udp tcp; do
+    # Toda consulta va al DNS del firewall, aunque el equipo configure otro.
+    iptables -t nat -A CYBERDEFENSE_DNS -i "$interface" -p "$protocol" --dport 53 \
+      -j DNAT --to-destination "$DNS_SERVER:$DNS_PORT"
+    # DNS cifrado (DoT y DoQ).
+    iptables -A CYBERDEFENSE_FWD -i "$interface" -p "$protocol" --dport 853 -j REJECT
+  done
   iptables -A CYBERDEFENSE_FWD -i "$interface" -o "$EXTERNAL_IF" -j ACCEPT
 done
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
