@@ -145,7 +145,7 @@ export default function Stats({ api, context }) {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {[
               ['Intentos bloqueados', stats.total],
-              ['Sitios distintos', stats.total_targets],
+              ['Sitios y servicios distintos', stats.total_targets],
               ['Equipos con intentos', stats.total_clients],
             ].map(([label, value]) => (
               <div key={label} className="cd-card rounded-lg border border-gray-700 bg-gray-800 p-4">
@@ -156,12 +156,12 @@ export default function Stats({ api, context }) {
           </div>
           {stats.total === 0 ? (
             <Card title="Sin intentos en este período">
-              <p className="text-sm text-gray-400">Cuando un equipo intente abrir un sitio bloqueado, aparecerá aquí.</p>
+              <p className="text-sm text-gray-400">Cuando un equipo intente abrir un sitio bloqueado o saltarse el filtro, aparecerá aquí.</p>
             </Card>
           ) : (
             <>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <Card title="Sitios más intentados"><Ranking data={stats.targets} /></Card>
+                <Card title="Sitios y servicios más intentados"><Ranking data={stats.targets} /></Card>
                 <Card title="Equipos con más intentos">
                   <Ranking data={stats.clients.map((item) => ({ ...item, label: addressLabel(item.label, names) }))} />
                 </Card>
@@ -177,12 +177,12 @@ export default function Stats({ api, context }) {
                   <Columns heading="Hora" data={stats.hours} />
                 </Card>
               </div>
-              <Card title="Últimos intentos" subtitle="Las consultas repetidas en 5 minutos cuentan como un intento">
+              <Card title="Últimos intentos" subtitle="Las repeticiones en 5 minutos cuentan como un intento">
                 <div className="max-h-80 overflow-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-gray-700 text-left text-gray-500">
-                        {['Fecha', 'Equipo', 'Sitio', 'Dirección consultada'].map((label) => <th key={label} className="py-2 pr-3 font-semibold">{label}</th>)}
+                        {['Fecha', 'Equipo', 'Sitio o servicio', 'Dirección'].map((label) => <th key={label} className="py-2 pr-3 font-semibold">{label}</th>)}
                       </tr>
                     </thead>
                     <tbody>

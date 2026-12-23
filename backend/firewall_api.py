@@ -17,6 +17,7 @@ from pymongo import ReturnDocument, UpdateOne
 from firewall_history import History
 from firewall_policy import (
     CATALOG,
+    EVASION_LABEL,
     PROTECTIONS,
     SERVICE_CATEGORY,
     SERVICES,
@@ -26,6 +27,7 @@ from firewall_policy import (
     normalize_domain,
     normalize_network,
     rule_phase,
+    sensor_policy,
     site_policy,
 )
 
@@ -506,7 +508,7 @@ def create_firewall_router(
             label = SERVICE_CATEGORY.get(target, OTHER_CATEGORY)
             categories[label] = categories.get(label, 0) + amount
         for name, amount in counts["protections"].items():
-            categories[PROTECTIONS.get(name, {"label": name})["label"]] = amount
+            categories[EVASION_LABEL if name == "evasion" else PROTECTIONS.get(name, {"label": name})["label"]] = amount
 
         def ranking(values: dict, limit: int | None = None) -> list[dict]:
             ordered = sorted(values.items(), key=lambda item: (-item[1], item[0]))
@@ -552,6 +554,10 @@ def create_firewall_router(
         report = {"version": version, "checked_at": now, **({"applied_at": now} if confirmed else {})}
         await status.update_one({"_id": "dns"}, {"$set": report}, upsert=True)
         return {"version": policy["version"]} if confirmed else policy
+
+    @router.get("/sensor/policy", **engine_only)
+    async def get_sensor_policy():
+        return await load_policy(db.firewall_rules, sensor_policy, datetime.now(timezone.utc))
 
     @router.post("/dns/lists", **engine_only)
     async def report_lists(body: ListsModel):

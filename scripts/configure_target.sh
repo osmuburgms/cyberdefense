@@ -71,6 +71,8 @@ ip route replace default via "$GATEWAY" dev "$SDN_IF"
 if [[ -L /etc/resolv.conf ]]; then
   unlink /etc/resolv.conf
 fi
-printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions timeout:2 attempts:2\n' > /etc/resolv.conf
+# El gateway entrega las consultas al DNS del firewall. Usar otro servidor
+# también funciona, pero el sensor lo registra como intento de evasión.
+printf 'nameserver %s\noptions timeout:2 attempts:2\n' "$GATEWAY" > /etc/resolv.conf
 
 echo "SSH (22) y HTTP (8080) activos; eth2 de aprovisionamiento apagada y salida a Internet por $GATEWAY ($SDN_IF)."

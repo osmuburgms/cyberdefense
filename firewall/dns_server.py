@@ -11,7 +11,6 @@ import os
 import signal
 import socket
 import struct
-import time
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from urllib.error import URLError
@@ -26,6 +25,7 @@ import dns.rcode
 import dns.rdatatype
 import dns.rrset
 
+from attempts import Attempts
 from backend_client import call
 from blocklists import Blocklists
 
@@ -34,9 +34,7 @@ POLL_SECONDS = 3
 # Acota cuánto tarda un equipo en notar un sitio recién bloqueado o liberado.
 MAX_TTL = 60
 BLOCKED_TTL = 10
-WINDOW_SECONDS = 300
 MAX_QUERIES = 500
-MAX_PENDING_EVENTS = 5000
 TCP_IDLE_SECONDS = 10
 READY_FILE = Path("/tmp/cyberdefense-firewall-ready")
 
@@ -99,39 +97,6 @@ class ClientMap:
             seen, real = self.networks
             return real.network_address + (int(client) - int(seen.network_address))
         return client
-
-
-class Attempts:
-    """Agrupa las consultas repetidas: una visita genera muchas."""
-
-    def __init__(self, clock=time.time):
-        self.clock = clock
-        self.pending = {}
-
-    def add(self, client: IPv4Address, target: str, domain: str, protection: str | None = None) -> None:
-        now = self.clock()
-        key = (str(client), target, int(now // WINDOW_SECONDS))
-        event = self.pending.get(key)
-        if event:
-            event["queries"] += 1
-            event["last_at"] = now
-        elif len(self.pending) < MAX_PENDING_EVENTS:
-            self.pending[key] = {
-                "client": key[0], "target": target, "window": key[2],
-                "protection": protection, "domain": domain,
-                "queries": 1, "first_at": now, "last_at": now,
-            }
-
-    def take(self, limit: int = 500) -> list[dict]:
-        return [self.pending.pop(key) for key in list(self.pending)[:limit]]
-
-    def restore(self, events: list[dict]) -> None:
-        for event in events:
-            key = (event["client"], event["target"], event["window"])
-            newer = self.pending.get(key)
-            if newer:
-                event = {**event, "queries": event["queries"] + newer["queries"], "last_at": newer["last_at"]}
-            self.pending[key] = event
 
 
 class Resolver:

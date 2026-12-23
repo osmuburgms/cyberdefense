@@ -1,6 +1,8 @@
 *
 !requirements.txt
+!attempts.py
 !backend_client.py
 !blocklists.py
 !engine.py
 !dns_server.py
+!sensor.py

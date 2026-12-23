@@ -8,7 +8,8 @@ import dns.message
 import dns.rcode
 import dns.rrset
 
-from dns_server import MAX_TTL, WINDOW_SECONDS, Attempts, ClientMap, Policy, Resolver
+from attempts import WINDOW_SECONDS, Attempts
+from dns_server import MAX_TTL, ClientMap, Policy, Resolver
 
 
 LAB1, LAB2 = "192.168.20.11", "192.168.30.11"

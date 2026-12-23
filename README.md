@@ -164,7 +164,7 @@ Ejecuta `./cyberdefense_manager.sh --help` para ver la lista en el sistema. Los 
 | `./cyberdefense_manager.sh stop` | Detiene Compose y conserva los volúmenes. |
 | `./cyberdefense_manager.sh clean-switch` | Retira del switch las reglas de mitigación identificadas con la cookie del IPS. |
 | `./cyberdefense_manager.sh restart-backend` / `restart-ia` | Reinicia el servicio indicado. |
-| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` / `logs-firewall` / `logs-dns` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
+| `./cyberdefense_manager.sh logs-backend` / `logs-ia` / `logs-ryu` / `logs-firewall` / `logs-dns` / `logs-sensor` | Sigue el registro del servicio indicado; `Ctrl+C` cierra la vista, no detiene el servicio. |
 
 El perfil Docker de FastAPI ofrece el dashboard, autenticación, alertas y estado. Las operaciones que requieren acceso a LXC u OVS se administran desde el anfitrión. La configuración inicial de VNX activa la mitigación IPv4 para las direcciones del nodo de pruebas. El detector registra `DROP` cuando Ryu verifica la regla en OVS y `MITIGATION_FAILED` si la confirmación falla. Para una captura en la red física, usa `IPS_MITIGATION_ENABLED=false` hasta ajustar el inventario y aprobar la política de mitigación.
 
@@ -275,6 +275,20 @@ Dos interruptores, apagados al instalar, que se aplican a todos los equipos:
 - Las reglas `allow` prevalecen: una de sitios corrige un falso positivo y una de red permite la VPN de la empresa.
 - No detecta VPN disfrazadas de HTTPS ni servidores ausentes de la lista.
 - Las listas tienen licencia GPL-3.0 y no se incluyen en este repositorio.
+
+### Sensor de evasión
+
+El servicio `sensor` escucha los puertos del switch y registra los intentos de saltarse el filtro. No bloquea ni envía alertas: aparecen en **Estadísticas** junto a los demás intentos.
+
+| Intento | Cuándo se registra |
+|---------|--------------------|
+| DNS externo | El equipo consulta un DNS distinto del gateway de su VLAN. La consulta se desvía igual al DNS del firewall |
+| DNS cifrado | Conexión al puerto 853 (DoT y DoQ), que el gateway rechaza |
+| VPN | Puertos y protocolos de la protección *VPN y proxys*, solo si está activa y ninguna regla `allow` de red lo permite |
+
+- Descubre solo los puertos de Open vSwitch: no hay que configurarlo al agregar un equipo a las VLAN existentes. Las redes y los DNS permitidos se cambian con `IPS_SENSOR_NETWORKS` e `IPS_SENSOR_DNS` en `docker/.env`.
+- Los equipos preparados con una versión anterior de `scripts/configure_target.sh` usan `1.1.1.1` y contarían como DNS externo: vuelve a ejecutarlo en ellos.
+- Solo mira cabeceras IPv4, no el contenido. No detecta DNS ni VPN disfrazados de HTTPS.
 
 ### Historial de cambios
 

@@ -44,6 +44,8 @@ VPN_TRAFFIC = (
     ("gre", []),
     ("esp", []),
 )
+# Intentos de evasión que registra el sensor.
+EVASION_LABEL = "Evasión del DNS"
 NETWORK_FIELDS = ("action", "destination", "protocol", "ports")
 
 
@@ -150,3 +152,13 @@ def network_policy(rules: list[dict], groups: dict[str, dict], protections: set[
             for protocol, ports in VPN_TRAFFIC
         ]
     return _versioned(rules=compiled)
+
+
+def sensor_policy(rules: list[dict], groups: dict[str, dict], protections: set[str], now: datetime) -> dict:
+    """Lo que el sensor necesita para no contar una VPN permitida."""
+    network = network_policy(rules, groups, protections, now)["rules"]
+    vpn = VPN_TRAFFIC if "vpn" in protections else ()
+    return {
+        "vpn": [{"protocol": protocol, "ports": ports} for protocol, ports in vpn],
+        "allow": [rule for rule in network if rule["action"] == "allow"],
+    }

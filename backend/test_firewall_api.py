@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from firewall_api import GroupModel, RuleModel, SiteRuleModel, rule_state
-from firewall_policy import TIMEZONE, in_schedule, network_policy, normalize_domain, rule_phase, site_policy
+from firewall_policy import TIMEZONE, in_schedule, network_policy, normalize_domain, rule_phase, sensor_policy, site_policy
 
 
 # Miércoles 23 de diciembre de 2026, 10:00 en Guayaquil.
@@ -115,6 +115,15 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(rule_state(rule, service, policy, NOW), "applied")
         self.assertEqual(rule_state({**rule, "enabled": False}, service, policy, NOW), "disabled")
         self.assertEqual(rule_phase({**rule, "schedule": {"days": [0], "start": "08:00", "end": "09:00"}}, NOW), "scheduled")
+
+    def test_the_sensor_receives_active_exceptions(self):
+        allow = stored(RuleModel, action="allow", destination="203.0.113.10")
+        block = stored(RuleModel, destination="1.1.1.1")
+        off = {**allow, "enabled": False}
+        policy = sensor_policy([allow, block, off], {}, {"vpn"}, NOW)
+        self.assertEqual([rule["destination"] for rule in policy["allow"]], ["203.0.113.10/32"])
+        self.assertIn({"protocol": "gre", "ports": []}, policy["vpn"])
+        self.assertEqual(sensor_policy([allow], {}, set(), NOW)["vpn"], [])
 
     def test_a_change_only_leaves_its_own_rule_pending(self):
         rule = stored(SiteRuleModel, domains=["x.com"])
