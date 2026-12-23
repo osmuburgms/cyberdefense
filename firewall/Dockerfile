@@ -8,7 +8,7 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir --requirement requirements.txt && \
     python -m pip check
 
-COPY engine.py dns_server.py ./
+COPY backend_client.py engine.py dns_server.py ./
 USER 10001:10001
 
 # El motor y el DNS renuevan este archivo en cada ciclo completado.

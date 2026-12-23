@@ -1,16 +1,12 @@
 """API del firewall para el dashboard y sus servicios.
 
-Solo guarda reglas en MongoDB. El servicio firewall/ lleva las de red al switch
-y el DNS del firewall consulta aquí la política de sitios.
+Guarda reglas en MongoDB. El motor (switch) y el DNS del servicio firewall/
+consultan aquí la política vigente e informan de lo que aplicaron.
 """
 
-import hashlib
-import json
-import re
 import secrets
-from datetime import datetime, timedelta, timezone
-from ipaddress import IPv4Address, IPv4Network
-from pathlib import Path
+from datetime import date, datetime, time, timedelta, timezone
+from ipaddress import IPv4Address
 from typing import Annotated, Literal
 
 from bson import ObjectId
@@ -18,56 +14,72 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pymongo import UpdateOne
 
+from firewall_policy import (
+    CATALOG,
+    SERVICE_CATEGORY,
+    SERVICES,
+    TIMEZONE,
+    as_utc,
+    network_policy,
+    normalize_domain,
+    normalize_network,
+    rule_phase,
+    site_policy,
+)
+
 
 MAX_RULES = 500
-ENGINE_TIMEOUT = timedelta(seconds=60)
+SERVICE_TIMEOUT = timedelta(seconds=60)
 ATTEMPTS_RETENTION = timedelta(days=90)
-CATALOG = json.loads(Path(__file__).with_name("firewall_catalog.json").read_text(encoding="utf-8"))
-SERVICES = {
-    name: domains for category in CATALOG.values() for name, domains in category["services"].items()
-}
-DOMAIN_LABEL_RE = re.compile(r"^(?!-)[a-z0-9_-]{1,63}(?<!-)$")
+OTHER_CATEGORY = "Otros sitios"
 
 
-def normalize_network(value: str | None) -> str | None:
-    if not value:
-        return None
-    try:
-        network = IPv4Network(value, strict=False)
-    except ValueError as error:
-        raise ValueError("Usa una IPv4 o una red, por ejemplo 192.168.20.0/24") from error
-    return None if network.prefixlen == 0 else str(network)
+class ScheduleModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 0 es lunes. Si el fin no es posterior al inicio, termina al día siguiente.
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7)
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+    @field_validator("days")
+    @classmethod
+    def unique_days(cls, value: list[int]) -> list[int]:
+        return sorted(set(value))
 
 
-def normalize_domain(value: str) -> str:
-    """Acepta lo que se copia del navegador: https://www.sitio.com/ruta."""
-    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", value.strip().lower())
-    host = re.split(r"[/?#:]", host, maxsplit=1)[0].strip(".").removeprefix("*.").removeprefix("www.")
-    try:
-        host = host.encode("idna").decode("ascii")
-    except UnicodeError as error:
-        raise ValueError(f"Sitio inválido: {value}") from error
-    labels = host.split(".")
-    if len(labels) < 2 or labels[-1].isdigit() or not all(DOMAIN_LABEL_RE.fullmatch(label) for label in labels):
-        raise ValueError(f"Sitio inválido: {value}. Usa un dominio, por ejemplo youtube.com")
-    return host
-
-
-class RuleModel(BaseModel):
+class BaseRuleModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=80)
     action: Literal["block", "allow"]
     source: str | None = None
-    destination: str | None = None
-    protocol: Literal["any", "tcp", "udp", "icmp"] = "any"
-    ports: list[Annotated[int, Field(ge=1, le=65535)]] = Field(default_factory=list, max_length=32)
+    source_group: str | None = None
+    schedule: ScheduleModel | None = None
     enabled: bool = True
     expires_at: AwareDatetime | None = None
 
-    @field_validator("source", "destination")
+    @field_validator("source")
     @classmethod
-    def check_network(cls, value: str | None) -> str | None:
+    def check_source(cls, value: str | None) -> str | None:
+        return normalize_network(value)
+
+    @model_validator(mode="after")
+    def check_single_source(self):
+        self.source_group = self.source_group or None
+        if self.source and self.source_group:
+            raise ValueError("Elige una dirección o un grupo, no ambos")
+        return self
+
+
+class RuleModel(BaseRuleModel):
+    destination: str | None = None
+    protocol: Literal["any", "tcp", "udp", "icmp"] = "any"
+    ports: list[Annotated[int, Field(ge=1, le=65535)]] = Field(default_factory=list, max_length=32)
+
+    @field_validator("destination")
+    @classmethod
+    def check_destination(cls, value: str | None) -> str | None:
         return normalize_network(value)
 
     @field_validator("ports")
@@ -79,27 +91,15 @@ class RuleModel(BaseModel):
     def check_scope(self):
         if self.ports and self.protocol not in {"tcp", "udp"}:
             raise ValueError("Los puertos requieren el protocolo TCP o UDP")
-        if self.action == "block" and not (self.source or self.destination or self.ports):
+        if self.action == "block" and not (self.source or self.source_group or self.destination or self.ports):
             raise ValueError("Indica un origen, un destino o un puerto: la regla bloquearía toda la red")
         return self
 
 
-class SiteRuleModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    name: str = Field(min_length=1, max_length=80)
-    action: Literal["block", "allow"]
-    source: str | None = None
+class SiteRuleModel(BaseRuleModel):
     domains: list[str] = Field(default_factory=list, max_length=200)
     services: list[str] = Field(default_factory=list, max_length=100)
     categories: list[str] = Field(default_factory=list, max_length=50)
-    enabled: bool = True
-    expires_at: AwareDatetime | None = None
-
-    @field_validator("source")
-    @classmethod
-    def check_network(cls, value: str | None) -> str | None:
-        return normalize_network(value)
 
     @field_validator("domains")
     @classmethod
@@ -120,6 +120,30 @@ class SiteRuleModel(BaseModel):
         return self
 
 
+class GroupModel(BaseModel):
+    """Un grupo de equipos, o una persona con los equipos a su cargo."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=60)
+    kind: Literal["group", "person"] = "group"
+    members: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("members")
+    @classmethod
+    def check_members(cls, value: list[str]) -> list[str]:
+        members = {normalize_network(member) for member in value}
+        if None in members:
+            raise ValueError("Cada miembro debe ser una IP o una red concreta")
+        return sorted(members)
+
+
+class RuleEnabledModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
 class AttemptModel(BaseModel):
     client: IPv4Address
     target: str = Field(min_length=1, max_length=253)
@@ -134,215 +158,263 @@ class AttemptsModel(BaseModel):
     attempts: list[AttemptModel] = Field(max_length=500)
 
 
-class RuleEnabledModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-
-
-def _utc(value: datetime | None) -> datetime | None:
-    if value is not None and value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value
-
-
-def is_active(rule: dict, now: datetime) -> bool:
-    expires_at = _utc(rule.get("expires_at"))
-    return rule["enabled"] and (expires_at is None or expires_at > now)
+class EngineReportModel(BaseModel):
+    version: str = Field(max_length=64)
+    error: str | None = Field(default=None, max_length=500)
 
 
 def is_online(service: dict | None, now: datetime) -> bool:
-    return bool(service) and now - _utc(service["checked_at"]) <= ENGINE_TIMEOUT
+    return bool(service) and now - as_utc(service["checked_at"]) <= SERVICE_TIMEOUT
 
 
-def site_policy(rules: list[dict], now: datetime) -> dict:
-    """Política que aplica el DNS: cada dominio con el nombre que se registrará."""
-    compiled = []
-    for rule in rules:
-        if not is_active(rule, now):
-            continue
-        domains = {}
-        for category in rule["categories"]:
-            for service, names in CATALOG.get(category, {"services": {}})["services"].items():
-                domains.update(dict.fromkeys(names, service))
-        for service in rule["services"]:
-            domains.update(dict.fromkeys(SERVICES.get(service, []), service))
-        for domain in rule["domains"]:
-            domains.setdefault(domain, domain)
-        compiled.append({"action": rule["action"], "source": rule["source"], "domains": domains})
-    digest = hashlib.sha256(json.dumps(compiled, sort_keys=True).encode("utf-8")).hexdigest()
-    return {"version": digest[:16], "rules": compiled}
-
-
-def site_state(rule: dict, dns: dict | None, version: str, now: datetime) -> str:
-    if not is_online(dns, now):
+def rule_state(rule: dict, service: dict | None, policy: dict, now: datetime) -> str:
+    """Estado confirmado por el servicio que aplica la regla."""
+    if not is_online(service, now):
         return "unknown"
-    if dns.get("version") != version:
+    if service.get("error") or service.get("version") != policy["version"]:
         return "pending"
-    if is_active(rule, now):
-        return "applied"
-    return "expired" if rule["enabled"] else "disabled"
+    phase = rule_phase(rule, now)
+    return "applied" if phase == "active" else phase
 
 
-def rule_state(rule: dict, engine: dict | None, now: datetime) -> str:
-    """Estado real de la regla según lo último que confirmó el motor."""
-    if not is_online(engine, now):
-        return "unknown"
-    active = is_active(rule, now)
-    evaluated = engine.get("rules", {}).get(str(rule["_id"]))
-    if not engine.get("ok") or evaluated != (rule["version"] if active else None):
-        return "pending"
-    if active:
-        return "applied"
-    return "expired" if rule["enabled"] else "disabled"
+def _public(document: dict, **extra) -> dict:
+    body = {key: value for key, value in document.items() if key != "_id"}
+    for field in ("expires_at", "created_at", "updated_at", "first_at", "last_at"):
+        if isinstance(body.get(field), datetime):
+            body[field] = as_utc(body[field]).isoformat()
+    return {"id": str(document["_id"]), **body, **extra}
 
 
-def _public(rule: dict, state: str) -> dict:
-    body = {key: value for key, value in rule.items() if key != "_id"}
-    for field in ("expires_at", "created_at", "updated_at"):
-        value = _utc(body.get(field))
-        body[field] = value.isoformat() if value else None
-    return {"id": str(rule["_id"]), **body, "state": state}
-
-
-def _rule_id(value: str) -> ObjectId:
+def _object_id(value: str) -> ObjectId:
     if not ObjectId.is_valid(value):
-        raise HTTPException(status_code=404, detail="Regla no encontrada")
+        raise HTTPException(status_code=404, detail="No encontrado")
     return ObjectId(value)
 
 
 def create_firewall_router(db, get_current_user, require_admin, engine_key: str) -> APIRouter:
     router = APIRouter(prefix="/api/firewall", tags=["firewall"])
-    rules, status = db.firewall_rules, db.firewall_status
-
-    sites, attempts = db.firewall_sites, db.firewall_attempts
+    groups, status, attempts = db.firewall_groups, db.firewall_status, db.firewall_attempts
     attempts_ready = False
 
     async def require_engine(x_api_key: str = Header(default="")):
         if not engine_key or not secrets.compare_digest(x_api_key.encode("utf-8"), engine_key.encode("utf-8")):
             raise HTTPException(status_code=401, detail="Se requiere la clave de motor")
 
-    async def present(rule: dict) -> dict:
-        engine = await status.find_one({"_id": "engine"})
-        return _public(rule, rule_state(rule, engine, datetime.now(timezone.utc)))
+    async def load_policy(collection, compile_policy, now: datetime) -> dict:
+        known = {str(group["_id"]): group async for group in groups.find({})}
+        rules = [rule async for rule in collection.find({}).sort("_id", 1)]
+        return compile_policy(rules, known, now)
 
-    async def present_sites(found: list[dict]) -> list[dict]:
-        now = datetime.now(timezone.utc)
-        dns = await status.find_one({"_id": "dns"})
-        version = (await current_policy(now))["version"]
-        return [_public(rule, site_state(rule, dns, version, now)) for rule in found]
-
-    async def current_policy(now: datetime) -> dict:
-        return site_policy([rule async for rule in sites.find({}).sort("created_at", 1)], now)
-
-    async def create(collection, body: BaseModel, admin: dict) -> dict:
-        if await collection.count_documents({}) >= MAX_RULES:
-            raise HTTPException(status_code=409, detail=f"Se alcanzó el máximo de {MAX_RULES} reglas")
-        now = datetime.now(timezone.utc)
-        rule = {
-            **body.model_dump(),
-            "version": 1,
-            "created_by": admin["username"],
-            "created_at": now,
-            "updated_at": now,
-        }
-        rule["_id"] = (await collection.insert_one(rule)).inserted_id
-        return rule
-
-    async def update(collection, rule_id: str, values: dict) -> dict:
-        key = {"_id": _rule_id(rule_id)}
+    async def update(collection, document_id: str, values: dict, **extra) -> dict:
+        key = {"_id": _object_id(document_id)}
         values["updated_at"] = datetime.now(timezone.utc)
-        result = await collection.update_one(key, {"$set": values, "$inc": {"version": 1}})
-        rule = await collection.find_one(key) if result.matched_count else None
-        if not rule:
-            raise HTTPException(status_code=404, detail="Regla no encontrada")
-        return rule
+        result = await collection.update_one(key, {"$set": values, **extra})
+        document = await collection.find_one(key) if result.matched_count else None
+        if not document:
+            raise HTTPException(status_code=404, detail="No encontrado")
+        return document
 
-    async def delete(collection, rule_id: str) -> dict:
-        result = await collection.delete_one({"_id": _rule_id(rule_id)})
-        if not result.deleted_count:
-            raise HTTPException(status_code=404, detail="Regla no encontrada")
-        return {"status": "ok"}
-
-    @router.get("/rules")
-    async def list_rules(_user: dict = Depends(get_current_user)):
-        engine = await status.find_one({"_id": "engine"})
+    async def insert(collection, values: dict, admin: dict) -> dict:
+        if await collection.count_documents({}) >= MAX_RULES:
+            raise HTTPException(status_code=409, detail=f"Se alcanzó el máximo de {MAX_RULES} elementos")
         now = datetime.now(timezone.utc)
-        return {
-            "engine": {
-                "online": is_online(engine, now),
-                "error": engine.get("error") if engine else None,
-            },
-            "rules": [_public(rule, rule_state(rule, engine, now)) async for rule in rules.find({}).sort("created_at", -1)],
-        }
+        document = {**values, "created_by": admin["username"], "created_at": now, "updated_at": now}
+        document["_id"] = (await collection.insert_one(document)).inserted_id
+        return document
 
-    @router.post("/rules", status_code=201)
-    async def create_rule(body: RuleModel, admin: dict = Depends(require_admin)):
-        return await present(await create(rules, body, admin))
+    def add_rule_routes(path: str, collection, model, service_id: str, compile_policy) -> None:
+        """Las reglas de red y de sitios comparten el mismo ciclo de vida."""
 
-    @router.put("/rules/{rule_id}")
-    async def replace_rule(rule_id: str, body: RuleModel, _admin: dict = Depends(require_admin)):
-        return await present(await update(rules, rule_id, body.model_dump()))
+        async def present(rules: list[dict]) -> list[dict]:
+            now = datetime.now(timezone.utc)
+            service = await status.find_one({"_id": service_id})
+            policy = await load_policy(collection, compile_policy, now)
+            return [_public(rule, state=rule_state(rule, service, policy, now)) for rule in rules]
 
-    @router.patch("/rules/{rule_id}")
-    async def toggle_rule(rule_id: str, body: RuleEnabledModel, _admin: dict = Depends(require_admin)):
-        return await present(await update(rules, rule_id, {"enabled": body.enabled}))
+        async def check_group(body) -> None:
+            group_id = body.source_group
+            if group_id and not (
+                ObjectId.is_valid(group_id) and await groups.find_one({"_id": ObjectId(group_id)})
+            ):
+                raise HTTPException(status_code=422, detail="El grupo elegido ya no existe")
 
-    @router.delete("/rules/{rule_id}")
-    async def delete_rule(rule_id: str, _admin: dict = Depends(require_admin)):
-        return await delete(rules, rule_id)
+        @router.get(path)
+        async def list_rules(_user: dict = Depends(get_current_user)):
+            service = await status.find_one({"_id": service_id})
+            return {
+                "service": {
+                    "online": is_online(service, datetime.now(timezone.utc)),
+                    "error": service.get("error") if service else None,
+                },
+                "rules": await present([rule async for rule in collection.find({}).sort("_id", -1)]),
+            }
+
+        @router.post(path, status_code=201)
+        async def create_rule(body: model, admin: dict = Depends(require_admin)):
+            await check_group(body)
+            return (await present([await insert(collection, {**body.model_dump(), "version": 1}, admin)]))[0]
+
+        @router.put(path + "/{rule_id}")
+        async def replace_rule(rule_id: str, body: model, _admin: dict = Depends(require_admin)):
+            await check_group(body)
+            rule = await update(collection, rule_id, body.model_dump(), **{"$inc": {"version": 1}})
+            return (await present([rule]))[0]
+
+        @router.patch(path + "/{rule_id}")
+        async def toggle_rule(rule_id: str, body: RuleEnabledModel, _admin: dict = Depends(require_admin)):
+            rule = await update(collection, rule_id, {"enabled": body.enabled}, **{"$inc": {"version": 1}})
+            return (await present([rule]))[0]
+
+        @router.delete(path + "/{rule_id}")
+        async def delete_rule(rule_id: str, _admin: dict = Depends(require_admin)):
+            if not (await collection.delete_one({"_id": _object_id(rule_id)})).deleted_count:
+                raise HTTPException(status_code=404, detail="No encontrado")
+            return {"status": "ok"}
+
+    add_rule_routes("/rules", db.firewall_rules, RuleModel, "engine", network_policy)
+    add_rule_routes("/sites", db.firewall_sites, SiteRuleModel, "dns", site_policy)
 
     @router.get("/catalog")
     async def get_catalog(_user: dict = Depends(get_current_user)):
         return CATALOG
 
-    @router.get("/sites")
-    async def list_sites(_user: dict = Depends(get_current_user)):
-        dns = await status.find_one({"_id": "dns"})
-        found = [rule async for rule in sites.find({}).sort("created_at", -1)]
+    # --- Grupos de equipos y responsables ---
+
+    async def check_group_name(body: GroupModel, group_id: str | None = None) -> None:
+        existing = await groups.find_one({"name": body.name})
+        if existing and str(existing["_id"]) != group_id:
+            raise HTTPException(status_code=409, detail=f"Ya existe «{body.name}»")
+
+    @router.get("/groups")
+    async def list_groups(_user: dict = Depends(get_current_user)):
+        return [_public(group) async for group in groups.find({}).sort("name", 1)]
+
+    @router.post("/groups", status_code=201)
+    async def create_group(body: GroupModel, admin: dict = Depends(require_admin)):
+        await check_group_name(body)
+        return _public(await insert(groups, body.model_dump(), admin))
+
+    @router.put("/groups/{group_id}")
+    async def replace_group(group_id: str, body: GroupModel, _admin: dict = Depends(require_admin)):
+        await check_group_name(body, group_id)
+        return _public(await update(groups, group_id, body.model_dump()))
+
+    @router.delete("/groups/{group_id}")
+    async def delete_group(group_id: str, _admin: dict = Depends(require_admin)):
+        key = _object_id(group_id)
+        for collection in (db.firewall_rules, db.firewall_sites):
+            rule = await collection.find_one({"source_group": group_id})
+            if rule:
+                raise HTTPException(status_code=409, detail=f"Lo usa la regla «{rule['name']}»")
+        if not (await groups.delete_one({"_id": key})).deleted_count:
+            raise HTTPException(status_code=404, detail="No encontrado")
+        return {"status": "ok"}
+
+    # --- Intentos bloqueados: muestran la navegación de personas concretas,
+    #     así que solo los consulta el administrador. ---
+
+    def attempts_query(start: date | None, end: date | None, client: IPv4Address | None) -> tuple[date, date, dict]:
+        today = datetime.now(TIMEZONE).date()
+        end = end or today
+        start = start or end - timedelta(days=6)
+        if start > end or end - start > ATTEMPTS_RETENTION:
+            raise HTTPException(status_code=422, detail="Elige un período válido de hasta 90 días")
+        query = {"last_at": {
+            "$gte": datetime.combine(start, time.min, TIMEZONE),
+            "$lt": datetime.combine(end + timedelta(days=1), time.min, TIMEZONE),
+        }}
+        if client:
+            query["client"] = str(client)
+        return start, end, query
+
+    @router.get("/attempts")
+    async def list_attempts(
+        start: date | None = None,
+        end: date | None = None,
+        client: IPv4Address | None = None,
+        limit: int = Query(100, ge=1, le=500),
+        _admin: dict = Depends(require_admin),
+    ):
+        _start, _end, query = attempts_query(start, end, client)
+        return [_public(item) async for item in attempts.find(query).sort("last_at", -1).limit(limit)]
+
+    @router.get("/stats")
+    async def get_stats(
+        start: date | None = None,
+        end: date | None = None,
+        client: IPv4Address | None = None,
+        _admin: dict = Depends(require_admin),
+    ):
+        start, end, query = attempts_query(start, end, client)
+
+        def count_by(expression):
+            return [{"$group": {"_id": expression, "attempts": {"$sum": 1}}}, {"$sort": {"attempts": -1, "_id": 1}}]
+
+        local = {"date": "$last_at", "timezone": str(TIMEZONE)}
+        cursor = attempts.aggregate([
+            {"$match": query},
+            {"$facet": {
+                "targets": count_by("$target"),
+                "clients": count_by("$client"),
+                "days": count_by({"$dateToString": {"format": "%Y-%m-%d", **local}}),
+                "hours": count_by({"$hour": local}),
+            }},
+        ])
+        found = (await cursor.to_list(1))[0]
+        counts = {key: {item["_id"]: item["attempts"] for item in items} for key, items in found.items()}
+
+        categories = {}
+        for target, amount in counts["targets"].items():
+            label = SERVICE_CATEGORY.get(target, OTHER_CATEGORY)
+            categories[label] = categories.get(label, 0) + amount
+
+        def ranking(values: dict, limit: int | None = None) -> list[dict]:
+            ordered = sorted(values.items(), key=lambda item: (-item[1], item[0]))
+            return [{"label": label, "attempts": amount} for label, amount in ordered[:limit]]
+
+        days = [(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days + 1)]
         return {
-            "dns": {"online": is_online(dns, datetime.now(timezone.utc))},
-            "rules": await present_sites(found),
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "total": sum(counts["targets"].values()),
+            "total_targets": len(counts["targets"]),
+            "total_clients": len(counts["clients"]),
+            "targets": ranking(counts["targets"], 10),
+            "clients": ranking(counts["clients"], 10),
+            "categories": ranking(categories),
+            "days": [{"label": day, "attempts": counts["days"].get(day, 0)} for day in days],
+            "hours": [{"label": f"{hour:02d}:00", "attempts": counts["hours"].get(hour, 0)} for hour in range(24)],
         }
 
-    @router.post("/sites", status_code=201)
-    async def create_site(body: SiteRuleModel, admin: dict = Depends(require_admin)):
-        return (await present_sites([await create(sites, body, admin)]))[0]
+    # --- Servicios del firewall (clave de motor) ---
 
-    @router.put("/sites/{rule_id}")
-    async def replace_site(rule_id: str, body: SiteRuleModel, _admin: dict = Depends(require_admin)):
-        return (await present_sites([await update(sites, rule_id, body.model_dump())]))[0]
+    engine_only = {"dependencies": [Depends(require_engine)], "include_in_schema": False}
 
-    @router.patch("/sites/{rule_id}")
-    async def toggle_site(rule_id: str, body: RuleEnabledModel, _admin: dict = Depends(require_admin)):
-        return (await present_sites([await update(sites, rule_id, {"enabled": body.enabled})]))[0]
+    @router.get("/network/policy", **engine_only)
+    async def get_network_policy():
+        policy = await load_policy(db.firewall_rules, network_policy, datetime.now(timezone.utc))
+        return {"version": policy["version"], "rules": policy["rules"]}
 
-    @router.delete("/sites/{rule_id}")
-    async def delete_site(rule_id: str, _admin: dict = Depends(require_admin)):
-        return await delete(sites, rule_id)
+    @router.post("/network/status", **engine_only)
+    async def report_network_status(body: EngineReportModel):
+        await status.update_one(
+            {"_id": "engine"},
+            {"$set": {**body.model_dump(), "checked_at": datetime.now(timezone.utc)}},
+            upsert=True,
+        )
+        return {"status": "ok"}
 
-    # Muestra la navegación de personas concretas: solo para el administrador.
-    @router.get("/attempts")
-    async def list_attempts(limit: int = Query(100, ge=1, le=500), _admin: dict = Depends(require_admin)):
-        return [
-            {
-                **{key: value for key, value in item.items() if key != "_id"},
-                "first_at": _utc(item["first_at"]).isoformat(),
-                "last_at": _utc(item["last_at"]).isoformat(),
-            }
-            async for item in attempts.find({}).sort("last_at", -1).limit(limit)
-        ]
-
-    @router.get("/dns/policy", dependencies=[Depends(require_engine)], include_in_schema=False)
+    @router.get("/dns/policy", **engine_only)
     async def get_dns_policy(version: str = Query("", max_length=64)):
         now = datetime.now(timezone.utc)
-        policy = await current_policy(now)
+        policy = await load_policy(db.firewall_sites, site_policy, now)
         await status.update_one(
             {"_id": "dns"}, {"$set": {"version": version, "checked_at": now}}, upsert=True
         )
-        return {**policy, "rules": None} if version == policy["version"] else policy
+        unchanged = version == policy["version"]
+        return {"version": policy["version"], "rules": None if unchanged else policy["rules"]}
 
-    @router.post("/dns/attempts", dependencies=[Depends(require_engine)], include_in_schema=False)
+    @router.post("/dns/attempts", **engine_only)
     async def record_attempts(body: AttemptsModel):
         nonlocal attempts_ready
         if not attempts_ready:

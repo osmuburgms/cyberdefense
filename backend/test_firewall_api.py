@@ -2,47 +2,109 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from firewall_api import SiteRuleModel, normalize_domain, site_policy, site_state
+from firewall_api import GroupModel, RuleModel, SiteRuleModel, rule_state
+from firewall_policy import TIMEZONE, in_schedule, network_policy, normalize_domain, rule_phase, site_policy
 
 
-NOW = datetime(2026, 12, 23, tzinfo=timezone.utc)
+# Miércoles 23 de diciembre de 2026, 10:00 en Guayaquil.
+NOW = datetime(2026, 12, 23, 10, 0, tzinfo=TIMEZONE).astimezone(timezone.utc)
 
 
-def site(**values):
-    return SiteRuleModel(**{"name": "regla", "action": "block", **values}).model_dump()
+def stored(model, rule_id="r1", **values):
+    rule = model(**{"name": "regla", "action": "block", **values}).model_dump()
+    return {**rule, "_id": rule_id, "version": 1}
 
 
-class SiteRuleTests(unittest.TestCase):
+class ValidationTests(unittest.TestCase):
     def test_normalizes_pasted_addresses(self):
         for value in ("https://www.YouTube.com/watch?v=1", "*.youtube.com", "youtube.com:443", " youtube.com. "):
             self.assertEqual(normalize_domain(value), "youtube.com")
         self.assertEqual(normalize_domain("https://m.youtube.com"), "m.youtube.com")
 
-    def test_rejects_invalid_targets(self):
-        for values in ({}, {"domains": ["com"]}, {"domains": ["1.1.1.1"]}, {"domains": ["a b.com"]},
-                       {"services": ["Inexistente"]}, {"categories": ["nada"]},
-                       {"domains": ["x.com"], "source": "lab1"}):
+    def test_rejects_invalid_rules(self):
+        for model, values in (
+            (SiteRuleModel, {}),
+            (SiteRuleModel, {"domains": ["com"]}),
+            (SiteRuleModel, {"domains": ["1.1.1.1"]}),
+            (SiteRuleModel, {"domains": ["a b.com"]}),
+            (SiteRuleModel, {"services": ["Inexistente"]}),
+            (SiteRuleModel, {"categories": ["nada"]}),
+            (SiteRuleModel, {"domains": ["x.com"], "source": "lab1"}),
+            (SiteRuleModel, {"domains": ["x.com"], "source": "192.168.1.1", "source_group": "g"}),
+            (SiteRuleModel, {"domains": ["x.com"], "schedule": {"days": [], "start": "08:00", "end": "09:00"}}),
+            (SiteRuleModel, {"domains": ["x.com"], "schedule": {"days": [1], "start": "8:00", "end": "25:00"}}),
+            (RuleModel, {}),
+            (RuleModel, {"source": "0.0.0.0/0"}),
+            (RuleModel, {"destination": "1.1.1.1", "ports": [80]}),
+        ):
             with self.subTest(values=values), self.assertRaises(ValueError):
-                site(**values)
+                stored(model, **values)
+        with self.assertRaises(ValueError):
+            GroupModel(name="todos", members=["0.0.0.0/0"])
 
-    def test_policy_expands_catalog_and_skips_inactive(self):
+
+class ScheduleTests(unittest.TestCase):
+    def at(self, day, hour, minute=0):
+        return datetime(2026, 12, day, hour, minute, tzinfo=TIMEZONE)
+
+    def test_working_hours(self):
+        schedule = {"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "17:00"}
+        self.assertTrue(in_schedule(schedule, self.at(23, 8)))
+        self.assertFalse(in_schedule(schedule, self.at(23, 7, 59)))
+        self.assertFalse(in_schedule(schedule, self.at(23, 17)))
+        self.assertFalse(in_schedule(schedule, self.at(26, 10)))  # sábado
+
+    def test_overnight_belongs_to_the_starting_day(self):
+        schedule = {"days": [4], "start": "22:00", "end": "06:00"}  # viernes
+        self.assertTrue(in_schedule(schedule, self.at(25, 23)))
+        self.assertTrue(in_schedule(schedule, self.at(26, 5, 59)))
+        self.assertFalse(in_schedule(schedule, self.at(26, 23)))
+        self.assertFalse(in_schedule(schedule, self.at(25, 5)))
+
+    def test_whole_day(self):
+        schedule = {"days": [2], "start": "00:00", "end": "00:00"}
+        self.assertTrue(in_schedule(schedule, self.at(23, 23, 59)))
+        self.assertFalse(in_schedule(schedule, self.at(24, 0)))
+
+
+class PolicyTests(unittest.TestCase):
+    def test_sites_expand_catalog_and_skip_inactive(self):
+        off_hours = {"days": [2], "start": "18:00", "end": "20:00"}
         policy = site_policy([
-            site(categories=["videos"], domains=["youtube.com", "ejemplo.com"], source="192.168.20.0/24"),
-            site(domains=["a.com"], enabled=False),
-            site(domains=["b.com"], expires_at=NOW - timedelta(seconds=1)),
-        ], NOW)
+            stored(SiteRuleModel, categories=["videos"], domains=["youtube.com", "ejemplo.com"], source="192.168.20.0/24"),
+            stored(SiteRuleModel, "r2", domains=["a.com"], enabled=False),
+            stored(SiteRuleModel, "r3", domains=["b.com"], expires_at=NOW - timedelta(seconds=1)),
+            stored(SiteRuleModel, "r4", domains=["c.com"], schedule=off_hours),
+        ], {}, NOW)
         self.assertEqual(len(policy["rules"]), 1)
+        self.assertEqual(policy["rules"][0]["sources"], ["192.168.20.0/24"])
         domains = policy["rules"][0]["domains"]
         self.assertEqual(domains["googlevideo.com"], "YouTube")
         self.assertEqual(domains["youtube.com"], "YouTube")
         self.assertEqual(domains["ejemplo.com"], "ejemplo.com")
 
-    def test_state_requires_the_loaded_version(self):
-        rule = site(domains=["a.com"])
-        self.assertEqual(site_state(rule, None, "v2", NOW), "unknown")
-        self.assertEqual(site_state(rule, {"checked_at": NOW, "version": "v1"}, "v2", NOW), "pending")
-        self.assertEqual(site_state(rule, {"checked_at": NOW, "version": "v2"}, "v2", NOW), "applied")
-        self.assertEqual(site_state({**rule, "enabled": False}, {"checked_at": NOW, "version": "v2"}, "v2", NOW), "disabled")
+    def test_groups_expand_and_never_become_everyone(self):
+        groups = {"g1": {"members": ["192.168.1.10/32", "192.168.20.11/32"]}, "g2": {"members": []}}
+        rule = stored(RuleModel, source_group="g1", destination="1.1.1.1")
+        self.assertEqual(
+            [item["source"] for item in network_policy([rule], groups, NOW)["rules"]], groups["g1"]["members"]
+        )
+        for missing in ("g2", "borrado"):
+            rule = stored(RuleModel, source_group=missing, destination="1.1.1.1")
+            self.assertEqual(network_policy([rule], groups, NOW)["rules"], [])
+            rule = stored(SiteRuleModel, source_group=missing, domains=["a.com"])
+            self.assertEqual(site_policy([rule], groups, NOW)["rules"][0]["sources"], [])
+
+    def test_state_requires_the_current_version(self):
+        rule = stored(SiteRuleModel, domains=["a.com"])
+        policy = {"version": "v2"}
+        service = {"checked_at": NOW, "version": "v2"}
+        self.assertEqual(rule_state(rule, None, policy, NOW), "unknown")
+        self.assertEqual(rule_state(rule, {**service, "version": "v1"}, policy, NOW), "pending")
+        self.assertEqual(rule_state(rule, {**service, "error": "sin switch"}, policy, NOW), "pending")
+        self.assertEqual(rule_state(rule, service, policy, NOW), "applied")
+        self.assertEqual(rule_state({**rule, "enabled": False}, service, policy, NOW), "disabled")
+        self.assertEqual(rule_phase({**rule, "schedule": {"days": [0], "start": "08:00", "end": "09:00"}}, NOW), "scheduled")
 
 
 if __name__ == "__main__":

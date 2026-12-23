@@ -6,7 +6,6 @@ la IP del equipo y devuelve los intentos bloqueados para el registro.
 """
 
 import asyncio
-import json
 import logging
 import os
 import signal
@@ -17,7 +16,6 @@ from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
 
 import dns.asyncquery
 import dns.exception
@@ -27,6 +25,8 @@ import dns.name
 import dns.rcode
 import dns.rdatatype
 import dns.rrset
+
+from backend_client import call
 
 
 POLL_SECONDS = 3
@@ -46,7 +46,12 @@ class Policy:
     def __init__(self, document: dict):
         self.version = document["version"]
         self.rules = [
-            (rule["action"], IPv4Network(rule["source"]) if rule["source"] else None, rule["domains"])
+            (
+                rule["action"],
+                # None es toda la red; una lista vacía, un grupo sin equipos.
+                None if rule["sources"] is None else [IPv4Network(source) for source in rule["sources"]],
+                rule["domains"],
+            )
             for rule in document["rules"]
         ]
 
@@ -56,8 +61,8 @@ class Policy:
         # youtube.com abarca también www.youtube.com.
         suffixes = [".".join(labels[index:]) for index in range(len(labels))]
         found = None
-        for action, source, domains in self.rules:
-            if source and client not in source:
+        for action, sources, domains in self.rules:
+            if sources is not None and not any(client in source for source in sources):
                 continue
             target = next((domains[suffix] for suffix in suffixes if suffix in domains), None)
             if target is None:
@@ -241,21 +246,11 @@ class Backend:
         self.url = url.rstrip("/")
         self.api_key = api_key
 
-    def _call(self, method: str, path: str, body=None):
-        request = Request(
-            self.url + path,
-            data=json.dumps(body).encode("utf-8") if body is not None else None,
-            headers={"Content-Type": "application/json", "X-API-Key": self.api_key},
-            method=method,
-        )
-        with urlopen(request, timeout=10) as response:
-            return json.load(response)
-
     def policy(self, version: str) -> dict:
-        return self._call("GET", f"/dns/policy?version={quote(version)}")
+        return call("GET", f"{self.url}/dns/policy?version={quote(version)}", self.api_key)
 
     def report(self, events: list[dict]) -> None:
-        self._call("POST", "/dns/attempts", {"attempts": events})
+        call("POST", f"{self.url}/dns/attempts", self.api_key, {"attempts": events})
 
 
 async def sync(resolver: Resolver, backend: Backend) -> None:

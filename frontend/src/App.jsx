@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import HostTerminal from './components/HostTerminal.jsx';
 import AddHostModal from './components/AddHostModal.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import Firewall from './pages/Firewall.jsx';
 import Login from './pages/Login.jsx';
 import { AuthProvider, useAuth } from './auth.jsx';
 import { apiFetch, ApiError } from './api.js';
@@ -3165,6 +3166,7 @@ export function MainApp() {
   const VIEW_LABELS = {
     dashboard: 'Panel principal',
     eventos: 'Eventos y análisis',
+    firewall: 'Firewall',
     sistema: 'Servicios y blockchain',
     usuarios: 'Usuarios',
     config: 'Configuración',
@@ -3742,6 +3744,8 @@ export function MainApp() {
           )}
         </div>
       )}
+
+      {safeView === 'firewall' && <Firewall api={api} isAdmin={isAdmin} />}
 
       {safeView === 'usuarios' && isAdmin && <UsersPage api={api} />}
 

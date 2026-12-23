@@ -15,7 +15,7 @@ LAB1, LAB2 = "192.168.20.11", "192.168.30.11"
 
 def policy(*rules):
     return Policy({"version": "v", "rules": [
-        {"action": action, "source": source, "domains": domains} for action, source, domains in rules
+        {"action": action, "sources": sources, "domains": domains} for action, sources, domains in rules
     ]})
 
 
@@ -30,11 +30,14 @@ class PolicyTests(unittest.TestCase):
 
     def test_source_and_allow_list(self):
         rules = policy(
-            ("block", "192.168.0.0/16", {"x.com": "X"}),
-            ("allow", "192.168.30.0/24", {"x.com": "X"}),
+            ("block", ["192.168.1.0/24", "192.168.20.0/24", "192.168.30.0/24"], {"x.com": "X"}),
+            ("allow", ["192.168.30.0/24"], {"x.com": "X"}),
         )
         self.assertEqual(rules.blocked(IPv4Address(LAB1), "x.com"), "X")
         self.assertIsNone(rules.blocked(IPv4Address(LAB2), "x.com"))
+
+    def test_empty_group_applies_to_nobody(self):
+        self.assertIsNone(policy(("block", [], {"x.com": "X"})).blocked(IPv4Address(LAB1), "x.com"))
 
 
 class ClientMapTests(unittest.TestCase):

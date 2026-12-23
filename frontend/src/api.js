@@ -46,7 +46,9 @@ export async function apiFetch(backendBase, path, opts = {}) {
   if (r.status === 204) return null;
   const data = await r.json().catch(() => null);
   if (!r.ok) {
-    const msg = data && typeof data.detail === 'string' ? data.detail : `HTTP ${r.status}`;
+    // Los errores de validación de FastAPI llegan como una lista.
+    const detail = Array.isArray(data?.detail) ? data.detail[0]?.msg?.replace(/^Value error, /, '') : data?.detail;
+    const msg = typeof detail === 'string' ? detail : `HTTP ${r.status}`;
     throw new ApiError(r.status, msg);
   }
   return data;

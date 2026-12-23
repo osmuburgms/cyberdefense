@@ -29,6 +29,7 @@ services:
       IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
       IPS_JWT_SECRET: ${IPS_JWT_SECRET:?Inicializa las credenciales con cyberdefense_manager.sh}
       IPS_HOST_AGENT_SOCKET: /run/cyberdefense/host-agent.sock
+      IPS_TIMEZONE: ${IPS_TIMEZONE:-America/Guayaquil}
       SOLANA_ENABLED: ${SOLANA_ENABLED:-false}
       SOLANA_URL: http://solana:8899
       SOLANA_KEYPAIR_FILE: /run/cyberdefense/signer/id.json
@@ -96,15 +97,15 @@ services:
     init: true
     restart: unless-stopped
     environment:
-      MONGO_URL: mongodb://cyberdefense:${IPS_MONGO_PASSWORD}@mongodb:27017/cyberdefense
       IPS_API_KEY: ${IPS_API_KEY:?Inicializa las credenciales con cyberdefense_manager.sh}
+      IPS_FIREWALL_API_URL: http://backend:8001/api/firewall
       IPS_RYU_FIREWALL_URL: http://ryu:8080/firewall/rules
     depends_on:
-      mongodb:
+      backend:
         condition: service_healthy
       ryu:
         condition: service_healthy
-    networks: [data, control]
+    networks: [web, control]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true

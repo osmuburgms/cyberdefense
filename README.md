@@ -227,7 +227,9 @@ Las detecciones se agrupan por tipo de ataque aunque varíen el equipo, el puert
 
 ## Firewall del administrador
 
-El administrador bloquea o permite tráfico por origen, destino, protocolo y puerto. El backend guarda las reglas en MongoDB, el servicio `firewall/` decide cuáles están vigentes y `controller/firewall_rules.py` las instala en el switch. Todavía no tiene pantalla en el dashboard.
+El administrador bloquea o permite tráfico por origen, destino, protocolo y puerto. Todo se administra en la sección **Firewall** del dashboard; el operador solo puede consultar las reglas.
+
+El backend guarda las reglas en MongoDB y decide cuáles están vigentes (`backend/firewall_policy.py`). El servicio `firewall/` las lleva a `controller/firewall_rules.py`, que las instala en el switch. La API acepta lo mismo que la pantalla:
 
 ```json
 {"name": "Laboratorio 1 sin acceso web al sitio", "action": "block",
@@ -237,7 +239,9 @@ El administrador bloquea o permite tráfico por origen, destino, protocolo y pue
 
 - `block` es la lista negra y `allow` la lista blanca. Orden de prioridad: bloqueo del IPS, lista blanca, lista negra, tráfico normal.
 - `expires_at` (fecha con zona horaria) retira la regla sola al llegar la hora.
-- `state` indica lo que confirmó el switch: `applied`, `pending`, `disabled`, `expired` o `unknown` si el motor no responde.
+- `schedule` limita la regla a unos días y horas: `{"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "17:00"}`, con `0` para el lunes. Si `end` no es posterior a `start`, termina al día siguiente. Usa la zona `America/Guayaquil`; se cambia con `IPS_TIMEZONE` en `docker/.env`.
+- `source_group` aplica la regla a un grupo o a los equipos de una persona, en lugar de `source`. Un grupo sin equipos no afecta a nadie.
+- `state` indica lo que confirmó el switch: `applied`, `pending`, `scheduled` (fuera de horario), `disabled`, `expired` o `unknown` si el motor no responde.
 - Un bloqueo corta los paquetes en el sentido origen → destino. Sin protocolo ni puerto también impide las respuestas a conexiones iniciadas por el destino.
 - Solo cubre IPv4 y tráfico que cruza `SDN_Net`. Si Ryu o el motor se detienen, el switch conserva las reglas.
 
@@ -251,9 +255,10 @@ El servicio `dns` responde que el sitio no existe cuando una regla lo bloquea y 
 ```
 
 - Basta con uno de los tres: `domains` incluye sus subdominios; `services` y `categories` salen de `backend/firewall_catalog.json`. Sin `source` se aplica a todos.
-- `allow` prevalece sobre `block`.
+- `allow` prevalece sobre `block`. `schedule`, `source_group` y `expires_at` funcionan igual que en las reglas de red.
 - Un cambio llega al DNS en unos 3 segundos. Un equipo puede recordar la respuesta anterior hasta 60 segundos y las conexiones ya abiertas no se cortan.
-- Las consultas repetidas de un equipo al mismo sitio en 5 minutos cuentan como un intento. El registro se borra a los 90 días y no genera alertas.
+- Las reglas por persona siguen a la IP de sus equipos: deben ser fijas o reservadas. No identifican a quien inicia sesión.
+- Las consultas repetidas de un equipo al mismo sitio en 5 minutos cuentan como un intento. El registro se borra a los 90 días y no genera alertas. Las estadísticas solo cubren sitios, no las reglas por IP o puerto, y solo las ve el administrador.
 - No cubre VPN, DNS sobre HTTPS fuera del catálogo ni aplicaciones que usan direcciones IP fijas. Usa la categoría `dns-cifrado` para los proveedores conocidos.
 - Si el servicio `dns` se detiene, los equipos del laboratorio no resuelven nombres.
 
@@ -290,7 +295,9 @@ Con Linux 6.19 o posterior, `mongo:8.0` no arranca. Añade `IPS_MONGO_IMAGE=mong
 | GET / POST | `/api/firewall/sites` | GET: todos · POST: admin |
 | PUT / PATCH / DELETE | `/api/firewall/sites/{id}` | admin · PATCH solo activa o desactiva |
 | GET | `/api/firewall/catalog` | JWT · servicios y categorías disponibles |
-| GET | `/api/firewall/attempts` | admin · intentos bloqueados |
+| GET / POST | `/api/firewall/groups` | GET: todos · POST: admin |
+| PUT / DELETE | `/api/firewall/groups/{id}` | admin · no se borra un grupo en uso |
+| GET | `/api/firewall/attempts`, `/api/firewall/stats` | admin · intentos bloqueados; filtros `start`, `end` y `client` |
 | GET | `/api/blockchain/diag`, `/api/blockchain/tx/{sig}` | JWT |
 | GET | `/api/health` | JWT |
 | GET | `/health/live`, `/health/ready` | comprobaciones locales de proceso y MongoDB |

@@ -1,4 +1,4 @@
-import { LayoutDashboard, Activity, Server, Users, Settings, Menu } from 'lucide-react';
+import { LayoutDashboard, Activity, Server, Users, Settings, Menu, BrickWallShield } from 'lucide-react';
 import { LogoIcon } from './Logo.jsx';
 
 // Barra lateral estilo Issabel: oscura, con grupos, colapsable a iconos.
@@ -6,6 +6,8 @@ const NAV_ITEMS = [
   { group: 'Monitoreo' },
   { key: 'dashboard', label: 'Panel principal', Icon: LayoutDashboard },
   { key: 'eventos', label: 'Eventos y análisis', Icon: Activity },
+  { group: 'Protección' },
+  { key: 'firewall', label: 'Firewall', Icon: BrickWallShield },
   { group: 'Sistema' },
   { key: 'sistema', label: 'Servicios y blockchain', Icon: Server },
   { group: 'Administración' },
